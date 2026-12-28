@@ -154,7 +154,7 @@ pub fn check_file(
     packages: &BTreeMap<String, PackageInfo>,
 ) -> Vec<DeepImportViolation> {
     let mut out = Vec::new();
-    for (specifier, span, _) in crate::arch::collect_specifiers(ctx) {
+    for (specifier, span, _) in crate::analysis::arch::collect_specifiers(ctx) {
         // 定位包：最长名字前缀命中（@scope/name 优先于同名前缀的短名）
         let Some((pkg, info)) = find_package(packages, &specifier) else {
             continue;
@@ -330,7 +330,7 @@ mod tests {
             "app.ts",
             "import { x } from 'api/src/internal'\nimport { y } from 'api/public/ok'\nimport api from 'api'\n",
             |ctx| {
-                out = crate::pkgexports::run(ctx, &pkgs);
+                out = crate::analysis::pkgexports::run(ctx, &pkgs);
             },
         );
         assert_eq!(out.len(), 1);
@@ -343,7 +343,7 @@ mod tests {
             "app.ts",
             "import './local'\nimport fs from 'node:fs'\nimport other from 'not-a-pkg'\n",
             |ctx| {
-                out = crate::pkgexports::run(ctx, &pkgs);
+                out = crate::analysis::pkgexports::run(ctx, &pkgs);
             },
         );
         assert!(out.is_empty());

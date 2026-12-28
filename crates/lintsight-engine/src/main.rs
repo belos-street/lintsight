@@ -13,11 +13,9 @@
 //! FR-304②③：importCycles（图后处理 pass）与 enforceExports（包表发现 +
 //! no-deep-import 规则）均为 opt-in，关闭时零额外开销。
 
+mod analysis;
 mod analyze;
-mod arch;
 mod context;
-mod graph;
-mod pkgexports;
 mod protocol;
 mod rules;
 mod taint;
@@ -27,6 +25,8 @@ use std::io::{self, Read};
 
 use oxc_allocator::Allocator;
 use rayon::prelude::*;
+
+use crate::analysis::{arch, graph, pkgexports};
 
 /// `--concurrency <n>` / `--concurrency=<n>` 解析（缺省 None = rayon 默认全核）。
 fn parse_concurrency(args: &[String]) -> Result<Option<usize>, String> {

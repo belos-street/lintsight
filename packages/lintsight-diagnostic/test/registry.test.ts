@@ -139,10 +139,19 @@ describe('规则注册表 CI 校验（T1.11）', () => {
       new URL('../../../crates/lintsight-engine/src/', import.meta.url)
     )
     const sourceIds = new Set<string>()
-    const files = (await readdir(rustDir)).filter((f) => f.endsWith('.rs'))
-    const texts = await Promise.all(
-      files.sort().map((f) => readFile(path.join(rustDir, f), 'utf8'))
-    )
+    const collectRs = async (dir: string): Promise<string[]> => {
+      const entries = await readdir(dir, { withFileTypes: true })
+      const nested = await Promise.all(
+        entries.map(async (e) => {
+          const full = path.join(dir, e.name)
+          if (e.isDirectory()) return collectRs(full)
+          return e.name.endsWith('.rs') ? [full] : []
+        })
+      )
+      return nested.flat()
+    }
+    const files = (await collectRs(rustDir)).sort()
+    const texts = await Promise.all(files.map((f) => readFile(f, 'utf8')))
     for (const text of texts) {
       for (const m of text.matchAll(/"(lintsight-engine\/[a-z0-9-]+)"/g)) {
         sourceIds.add(m[1])

@@ -36,7 +36,7 @@ pub fn analyze_file(
             }
         }
         let specifiers = if collect_imports {
-            crate::arch::collect_specifiers(ctx)
+            crate::analysis::arch::collect_specifiers(ctx)
         } else {
             Vec::new()
         };
