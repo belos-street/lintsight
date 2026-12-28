@@ -7,7 +7,7 @@
 
 | 能力 | 当前实现 | 主要边界 |
 | --- | --- | --- |
-| source/sink 识别 | `TaintTables` 以 `(obj, func)` 名字表匹配（`rules.rs`），`taint.rs::member_name` 取链末两段 | 未做 import/绑定解析；自定义同名 `exec`/`axios` 可能误报；命名导入别名（`import { join } from 'path'` 以外形态）、CJS require 绑定不完整 |
+| source/sink 识别 | `TaintTables` 以 `(obj, func)` 名字表匹配（`rules/taint/*.rs`），`taint/resolve.rs::member_name` 取链末两段 | 未做 import/绑定解析；自定义同名 `exec`/`axios` 可能误报；命名导入别名（`import { join } from 'path'` 以外形态）、CJS require 绑定不完整 |
 | member source | `("req","query")` 等相邻段对 + `REQUEST_SCOPE_NAMES` 解构回退 | 任意 `foo.req.query` 同模式命中；无请求对象来源/作用域判定 |
 | 污点传播 | CFG 块前向 worklist + `SymbolId` 污染集；tuple 拼接/模板串/解构/for-of/回调迭代/索引/options 对象 | 无字段级（`obj.a` vs `obj.b`）区分；回调重放按 span 全量扫节点（性能热点）；无函数返回值/局部函数摘要 |
 | 过程间/跨文件 | 无；引擎只对单个文件独立 `analyze_file` | 无调用图；`PathEvent` 协议当前无 `file` 字段（`crates/lintsight-engine/src/protocol.rs`） |
@@ -55,7 +55,7 @@
   - `ImportBinding { local: SymbolId, module: String, imported: ImportedName }`（named / default / namespace / type-only）
   - 支持 ESM `import`、`export { x } from`、`require('x')` 字面量 + 解构，`node:` 前缀归一保留。
   - 复用 `arch::resolve_target` 相对路径与 tsconfig paths 解析做模块归一规范化（`./fs`、`node:fs`、`fs` 区分本地文件与内置模块）。
-- [ ] `taint.rs` 新增 `resolve_call_target(expr) -> Option<ResolvedTarget>`：
+- [ ] `taint/` 新增 `resolve_call_target(expr) -> Option<ResolvedTarget>`：
   - `fs.readFileSync` 要求 `fs` 绑定到 `node:fs`/`fs`（或解构 `import { readFileSync } from 'node:fs'` 绑定）；
   - `cp.exec`/裸 `exec` 要求绑定到 `node:child_process`；
   - `axios.*`/`fetch`/`http.*` 同样按绑定判断；`fetch` 允许未导入的全局内置（需可配置白名单）。
@@ -66,7 +66,7 @@
   - 其余未解析名字 → 走 `confidence=low` 开关（默认关闭或仅提示）。
 - [ ] 规则表改造：`TaintTables` 的函数表从 `("fs","readFileSync")` 扩展为 `ResolvedTarget::ModuleCall { module, export }` / `ResolvedTarget::Global`；保留现有表形状兼容测试，避免一次性重写。
 - [ ] 测试与回归：
-  - Rust 单测（`rules.rs`/`taint.rs`）：自定义 `function exec(x){}` 不命中；`import { exec as run } from 'node:child_process'; run(req.query.cmd)` 命中；`import * as fsx from 'node:fs'` 命中；`const { readFileSync: rf } = require('fs')` 命中；动态 `const fs = getFs(); fs.readFileSync(tainted)` 默认不命中（记录边界）。
+  - Rust 单测（`rules/taint/*.rs`/`taint/`）：自定义 `function exec(x){}` 不命中；`import { exec as run } from 'node:child_process'; run(req.query.cmd)` 命中；`import * as fsx from 'node:fs'` 命中；`const { readFileSync: rf } = require('fs')` 命中；动态 `const fs = getFs(); fs.readFileSync(tainted)` 默认不命中（记录边界）。
   - 语料回归：`bun run corpus:check` 漂移逐条归因；`bun run corpus:recall` 不漏 juice-shop 已有召回。
 - **验收标准**：所有既有 cargo 测试通过；新增 ≥12 个绑定用例；juice-shop recalled 不下降（≥17）；corpus FP 不上升；README/规则 `falsePositives` 边界更新。
 
@@ -75,14 +75,14 @@
 **目标**：把过程内 taint 从「变量级」推到「字段/路径级 + 常用框架模型」，并评估 type-aware taint 可用性。
 
 **工作项**
-- [ ] 字段/属性敏感传播（`taint.rs`）：
+- [ ] 字段/属性敏感传播（`taint/`）：
   - `BlockState` 污染集从 `SymbolId` 扩展为 `(SymbolId, FieldPath)`（字段链有限深度，如 2~3 层），支持 `req.body.user.name`、`const { user } = req.body`、对象字面量 `{ url: tainted }` 的精确传播。
   - 保留 options 对象 URL_KEYS 语义为字段敏感的封装；避免把整个 `req.body` 污染传播到无关字段。
   - 索引访问 `files[i]` 仍按容器污染（动态键默认保守）。
 - [ ] 局部函数/回调摘要：
   - `function sanitize(x)`/箭头函数在同文件被调用时，基于参数→返回值/副作用建立摘要（仅同文件、一层；递归用不动点截断）。
   - 替换当前 `replay_callback_body` 的全量节点扫描：为 `FileContext` 建 span→node 索引（按 body range 二分或预分组），解决 O6 的 O(n²) 热点。
-- [ ] 框架/sanitizer 模型扩展（`rules.rs` 表 + `docs/spikes/` 依据）：
+- [ ] 框架/sanitizer 模型扩展（`rules/taint/*.rs` 表 + `docs/spikes/` 依据）：
   - 依据 semgrep-rules / CodeQL 语料补表（遵守 rule-authoring skill 的补表纪律：登记期交叠校验、过宽 source 备案不吸收）。
   - sanitize 例：`path.basename`（已有）、`parseInt`/`Number`/白名单校验器（仅当类型/范围可判定）；框架：Express/Koa/Hono 请求源、`res.redirect` 等。
 - [ ] type-aware taint spike（`docs/spikes/type-aware-taint-v0.1.md`）：
@@ -97,7 +97,7 @@
 **设计与协议关键点**
 - [ ] 分析阶段拆分（`crates/lintsight-engine/src/main.rs`）：
   1. 单文件 parse/semantic 产出函数表、import/export 绑定、调用点（callee 解析到 Symbol/模块）；
-  2. 构建模块依赖图（复用 `graph.rs`，扩展为含符号的调用图）；
+  2. 构建模块依赖图（复用 `analysis/graph.rs`，扩展为含符号的调用图）；
   3. 过程间摘要/不动点传播（函数摘要：参数→返回、参数→sink、source→返回）；
   4. 按原文件/span 回填诊断。
   - 并发策略：阶段 1 可 rayon 并行；阶段 3 图计算主线程（或按 SCC 并行）；保持 `collect` 保序与确定性。

@@ -1,0 +1,249 @@
+//! taint 引擎（M2-DR2，spike ⑤ 模型产品化）：CFG 块前向 worklist + SymbolId 污染集。
+//!
+//! 污染集单调只增 → 不动点必收敛；回边（循环）由迭代自然处理，sink 按 span offset
+//! 去重（spike ⑤ 教训 #3）。
+//!
+//! 表治理（M2-DR5）：source/propagator/sanitizer/sink 全部注册表驱动，
+//! `TaintTables::validate` 做两两交叠校验（spike ⑤ 教训 #1：readdirSync 曾同时进
+//! source/sink 表产生自指报告）；规则登记期调用，cargo test 锁定。
+//!
+//! 模块划分：
+//! - `mod.rs`：公共类型（EventKind / TaintTables / SinkHit）+ worklist 主流程 `run`
+//! - `state.rs`：块污染状态 `BlockState`
+//! - `resolve.rs`：成员链/导入别名/请求作用域短名解析辅助
+//! - `eval.rs`：表达式求值传播 + 节点处理/回调重放
+//!
+//! v0 范围（no-path-traversal，CWE-22）：
+//! - source：`fs.readdirSync` 结果（外部可控文件名清单）+ 成员表达式形态（FR-303，
+//!   `req.query` 等访问即污染）。函数参数不作为 source（spike ⑤ 的保守近似在真实
+//!   项目会误报风暴，跨过程参数污点留给 M3）
+//! - propagator：`path.join` 返回值、直接赋值、for-of 迭代变量（spike ⑤ 教训 #2）、
+//!   索引访问 `files[i]`、模板串、字符串拼接、解构绑定、map 家族回调参数
+//! - sanitizer：`path.basename`（剥离目录成分；在污染实参上清洗时记 sanitizer 事件）
+//! - sink：fs 读写内容 API 的第一参数
+//!
+//! 已知边界（v0 补齐后）：default/namespace 导入别名归一（`import fs2 from 'fs'` →
+//! 标准模块名）、解构传播（`const { a } = tainted` / `const [x] = tainted`）、
+//! options 对象形态（`axios({ url: tainted })`）、map 家族回调参数污染（容器驱动：
+//! `files.map(f => …)`，非 spike 式全参数 source）均已支持；仍不做：命名导入别名
+//! （`import { join } from 'path'`，维持裸标识符 obj=""约定）、任意函数参数 source、
+//! 跨文件/跨过程传播（M3）。
+//!
+//! 证据链（design-m2 §4.2）：每个 sink 命中携带 pathEvents
+//! （source → propagation* → [sanitizer] → sink），平台 AI 研判（FR-601）依赖。
+
+mod eval;
+mod resolve;
+mod state;
+
+use std::collections::BTreeMap;
+
+use oxc_ast::ast::Expression;
+use oxc_span::Span;
+
+use crate::context::FileContext;
+use crate::protocol::PathEvent;
+
+use eval::Analyzer;
+use resolve::collect_imports;
+use state::BlockState;
+
+/// 函数表条目：(命名空间对象, 方法名)，如 ("fs", "readdirSync")。按名字匹配——
+/// 不解析 import 绑定（v0 边界，见模块文档）。
+type FuncKey = (&'static str, &'static str);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventKind {
+    Source,
+    Propagation,
+    Sanitizer,
+    Sink,
+}
+
+impl EventKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EventKind::Source => "source",
+            EventKind::Propagation => "propagation",
+            EventKind::Sanitizer => "sanitizer",
+            EventKind::Sink => "sink",
+        }
+    }
+}
+
+pub(crate) fn event(kind: EventKind, key: (&str, &str), offset: u32) -> PathEvent {
+    PathEvent {
+        kind: kind.as_str(),
+        node: format!("{}.{}", key.0, key.1),
+        offset,
+        line: 0,
+        column: 0,
+    }
+}
+
+/// 引擎函数表（M2-DR5 注册表）。字段顺序即事件链语义分层。
+pub struct TaintTables {
+    pub name: &'static str,
+    /// 调用形态 source：`fs.readdirSync(...)` 返回值污染
+    pub sources: &'static [FuncKey],
+    /// 成员表达式形态 source（FR-303 后端扩展）：`req.query` / `req.body` 访问即污染；
+    /// 同名调用形态（Hono `c.req.query()`）同样污染。匹配「链上相邻段对」
+    pub member_sources: &'static [FuncKey],
+    pub propagators: &'static [FuncKey],
+    pub sanitizers: &'static [FuncKey],
+    /// sink 的 (obj, func)：obj 为空串 = 裸标识符调用（如 `import { exec } from 'node:child_process'`）
+    pub sinks: &'static [FuncKey],
+    /// sink 检查的参数位（0-based）。多数规则 = 0（exec(cmd)/fetch(url)）；
+    /// 原型污染 = 1（Object.assign(target, 源)——污染点在第二个参数）。每规则一个值。
+    pub sink_arg_index: usize,
+    /// 字面量前缀锚定拼接视为清洁（M3 误报分析反哺，仅 no-open-redirect 开启）：
+    /// `'/user/' + id` / `` `/user/${id}` `` 的字面量前缀锚定目标路径，无法
+    /// 逃逸为站外 URL（`//evil.com` 拼进前缀后仍是相对路径）→ 不构成开放重定向。
+    /// 整段可变量（`req.query.url`）照报。路径穿越/SSRF 等规则不开此开关
+    /// （锚定拼接照样可注入 `../` / 撞内网 host）。
+    pub anchored_concat_clean: bool,
+}
+
+impl TaintTables {
+    /// 登记期交叠校验：五张表两两不得含相同 (obj, func)——自指传播/清洗即报告
+    /// 的根源（spike ⑤ 教训 #1 制度化）。
+    pub fn validate(&self) -> Result<(), String> {
+        let tables = [
+            ("sources", self.sources),
+            ("member_sources", self.member_sources),
+            ("propagators", self.propagators),
+            ("sanitizers", self.sanitizers),
+            ("sinks", self.sinks),
+        ];
+        for i in 0..tables.len() {
+            for j in (i + 1)..tables.len() {
+                for a in tables[i].1 {
+                    if tables[j].1.contains(a) {
+                        return Err(format!(
+                            "taint tables [{}] ∩ [{}] 交叠：{}::{}（{} 表）",
+                            tables[i].0, tables[j].0, a.0, a.1, self.name
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// 按值查表（arena 生命周期键 vs 'static 表条目）
+    pub(crate) fn member_kind(&self, key: (&str, &str)) -> Option<EventKind> {
+        let in_table = |t: &'static [FuncKey]| t.iter().any(|k| k.0 == key.0 && k.1 == key.1);
+        if in_table(self.sources) || in_table(self.member_sources) {
+            Some(EventKind::Source)
+        } else if in_table(self.propagators) {
+            Some(EventKind::Propagation)
+        } else if in_table(self.sanitizers) {
+            Some(EventKind::Sanitizer)
+        } else if in_table(self.sinks) {
+            Some(EventKind::Sink)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn is_sink(&self, key: (&str, &str)) -> bool {
+        self.sinks.iter().any(|k| k.0 == key.0 && k.1 == key.1)
+    }
+
+    /// 锚定前缀的字面量文本：纯字符串字面量取值，模板串取首静态段
+    /// （cooked 优先，raw 兜底）。非字面量形态返回 None。
+    fn anchored_prefix_text<'a>(expr: &'a Expression<'a>) -> Option<&'a str> {
+        match expr {
+            Expression::StringLiteral(s) => Some(s.value.as_str()),
+            Expression::TemplateLiteral(t) => {
+                let q = t.quasis.first()?;
+                Some(match &q.value.cooked {
+                    Some(c) => c.as_str(),
+                    None => q.value.raw.as_str(),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// 锚定前缀有效性：剥除前导空白后须非空、不为 `/`、不以 `//` 开头——
+    /// 否则可被拼接逃逸为站外 URL（URL 解析剥前导空白；`/`+`/evil.com` =
+    /// 协议相对 `//evil.com`）。M3 review 发现 ①② 反哺。
+    pub(crate) fn is_anchored_prefix(expr: &Expression) -> bool {
+        Self::anchored_prefix_text(expr).is_some_and(|text| {
+            let t = text.trim_start();
+            !t.is_empty() && t != "/" && !t.starts_with("//")
+        })
+    }
+}
+
+pub struct SinkHit {
+    pub span: Span,
+    /// sink 函数（owned，arena 释放后仍存活）
+    pub func: (String, String),
+    /// 证据链：source → propagation* → [sanitizer] → sink
+    pub events: Vec<PathEvent>,
+}
+
+pub fn run(ctx: &FileContext, tables: &TaintTables) -> Vec<SinkHit> {
+    tables
+        .validate()
+        .expect("taint tables 交叠（登记期必须拦截）");
+
+    let cfg = ctx.semantic().cfg().expect("CFG 未构建");
+    let imports = collect_imports(ctx);
+    let mut analyzer = Analyzer {
+        ctx,
+        tables,
+        imports,
+        hits: Vec::new(),
+    };
+
+    let mut in_state: BTreeMap<u32, BlockState> = BTreeMap::new();
+    let mut out_state: BTreeMap<u32, BlockState> = BTreeMap::new();
+    let mut worklist: Vec<u32> = (0..cfg.basic_blocks.len() as u32).collect();
+    let mut iterations = 0usize;
+    let max_iters = 64 * cfg.basic_blocks.len().max(1);
+
+    while let Some(block) = worklist.pop() {
+        iterations += 1;
+        if iterations > max_iters {
+            // 不动点超限 = 状态机异常；宁可漏报不可死循环（fail-safe，对齐 M2-DR3 精神）
+            break;
+        }
+        let mut state = in_state.remove(&block).unwrap_or_default();
+        for nid in ctx.block_nodes().get(block as usize).into_iter().flatten() {
+            analyzer.process_node(*nid, &mut state);
+        }
+
+        // out 扩大才向后继传播
+        let propagated = out_state
+            .get(&block)
+            .is_none_or(|old| !state.syms.is_subset(&old.syms));
+        out_state.insert(block, state.clone());
+        if propagated {
+            let bnode = oxc_cfg::BlockNodeId::new(block as usize);
+            for succ in cfg
+                .graph()
+                .neighbors_directed(bnode, oxc_cfg::graph::Direction::Outgoing)
+            {
+                let entry = in_state.entry(succ.index() as u32).or_default();
+                let before = entry.syms.len();
+                for sym in &state.syms {
+                    entry.syms.insert(*sym);
+                    if let Some(chain) = state.chain_of(*sym) {
+                        entry
+                            .prov
+                            .entry(sym.index() as u32)
+                            .or_insert_with(|| chain.clone());
+                    }
+                }
+                if entry.syms.len() != before {
+                    worklist.push(succ.index() as u32);
+                }
+            }
+        }
+    }
+
+    analyzer.hits
+}

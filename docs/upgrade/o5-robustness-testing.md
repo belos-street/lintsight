@@ -31,7 +31,7 @@
   - 非法 TS/JS 语法、非 UTF-8 文件（读入失败跳过且不 panic）、无权限文件；
   - 异常路径参数（`--root` 不存在、stdin 空/截断 JSON、`--concurrency` 非法）→ exit 2 + stderr 可读（已有部分，补齐）；
   - 超大 `files` 数组/重复路径：结果确定、不崩溃。
-- [ ] 为 `taint.rs` worklist 的 `max_iters` 保护增加触发/边界测试（构造环/大步数验证不会挂起）；`replay_callback_body` 递归深度限制测试。
+- [ ] 为 `taint/` worklist 的 `max_iters` 保护增加触发/边界测试（构造环/大步数验证不会挂起）；`replay_callback_body` 递归深度限制测试。
 - [ ] 用确定性生成器产出 `fixtures/robustness/` 小样本（或测试内代码生成，避免污染 fixtures 布局契约）；增加 `scripts/robustness-smoke.ts` 可在本地/C I 跑固定种子全链路 smoke。
 
 ### 2.4 回归纪律

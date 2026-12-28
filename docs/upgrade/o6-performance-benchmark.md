@@ -6,7 +6,7 @@
 ## 1. 目标
 
 - 覆盖「冷扫 / 缓存命中 / 引擎并发调参」三类真实工作负载；
-- 定位并消除引擎热点（尤其是 `taint.rs::replay_callback_body` 的全量节点扫描）；
+- 定位并消除引擎热点（尤其是 `taint/eval.rs::replay_callback_body` 的全量节点扫描）；
 - 保持确定性（par_iter 保序）与内存纪律。
 
 ## 2. 工作分解
@@ -20,7 +20,7 @@
 - [ ] 基线 schema 升级（保持向后兼容字段读取）：`{ meanMs, engineMeanMs, warmMeanMs?, concurrency1Ms?..., lines, files, commit, date }`；`--save` 记录；超过 15% 回退 fail。
 - [ ] 输出一份 NFR-1 报告到 `docs/spikes/`（含机器/commit/命令，作为验收证据）。
 
-### 2.2 回调重放热点优化（`taint.rs`）
+### 2.2 回调重放热点优化（`taint/`）
 
 - [ ] 现状：`replay_callback_body` 每次遍历 `semantic().nodes().iter_enumerated()` 过滤 body span 内节点 → 一个文件多个回调时 O(callbacks × nodes)。
 - [ ] 方案：在 `FileContext` 构建时预索引 `span -> node`（按 start 排序的前序节点表；查询 body span 用二分 + 前缀过滤即可得到连续区间，避免每次全表扫描）；或缓存每个回调 body 的节点列表。
