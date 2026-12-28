@@ -201,18 +201,34 @@ taint 规则的 source/propagator/sanitizer/sink 全部注册表驱动（`TaintT
 
 ```
 lintsight <paths...> [--config <lintsight.config.json>] [--format json|text|sarif]
-          [--output <file>] [--log-level debug|info|warn|error] [--fix] [--no-cache]
+          [--output <file>] [--log-level debug|info|warn|error] [--concurrency <n>]
+          [--fix] [--no-cache]
+
+lintsight migrate --from eslint [--config <eslint.config.js>]
+          [--output <lintsight.config.json>] [--json]
 ```
 
 | 参数 | 说明 |
 | --- | --- |
 | `--format` | `json`（默认）/ `text` / `sarif`（SARIF 2.1.0：GitHub Code Scanning 可直接上传；GitLab 作制品沉淀） |
-| `--output` | 报告写入文件（不污染 stdout） |
+| `--output` | 报告写入文件（不污染 stdout）；`migrate` 下为初版 lintsight.config.json 输出路径 |
 | `--fix` | oxlint safe fix 就地改写；Vue 虚拟块行数不变时差量回写；自动绕过缓存 |
 | `--no-cache` | 关闭内容哈希缓存（冷扫） |
-| `--config` | 显式指定 lintsight.config.json |
+| `--config` | 显式指定 lintsight.config.json；`migrate` 下指定 eslint 配置文件 |
+| `--concurrency` | 引擎文件级并行线程数（正整数，缺省全核）；非法值 exit 2 |
 
 环境变量：`OXLINT_BIN` 显式指定 oxlint 可执行文件；`OXLINT_ENGINE_BIN` 显式指定深度引擎二进制（CI 镜像 / 平台分发场景）。
+
+### 迁移 ESLint 配置（migrate v0）
+
+```bash
+bun run cli -- migrate --from eslint --output lintsight.config.json
+```
+
+- 静态解析 `eslint.config.*` / `.eslintrc.json`（不执行配置 JS，不依赖用户项目依赖）；自动发现失败可用 `--config` 指定。
+- 输出规则等价映射报告（`✅ 直接映射` / `🔄 需手写` / `➖ 无对应`）；仅把 `✅` 项写入初版 `lintsight.config.json`。
+- v0 边界：带 options 的规则标 `🔄`（不自动转 options）；不拆 `files` 作用域；`...spread` 等动态形态记 warning；自定义插件默认 `➖`。
+- `--json` 输出机器可读完整结果 `{ mappings, config, warnings }`。
 
 ## CI 集成与分发
 
@@ -308,6 +324,7 @@ bun run format        # oxfmt
 | [docs/design/p0-rules-proposal-v0.1.md](docs/design/p0-rules-proposal-v0.1.md) | P0 规则清单提案（CWE/OWASP 映射） |
 | [docs/spikes/](docs/spikes/) | 可行性验证与实测报告（竖切 / oxc crate / tsgolint / taint PoC / juice-shop 召回） |
 | [docs/review-remediation-v0.1.md](docs/review-remediation-v0.1.md) | 多维度 Review 修复与优化清单（R1~R6 已落地 + 后续路线） |
+| [docs/upgrade/README.md](docs/upgrade/README.md) | 后续升级路线 O1~O8 详细工作计划（分解/验收/依赖） |
 | [docs/todo.md](docs/todo.md) | 当前执行 Todo |
 
 ## 状态与路线图

@@ -28,8 +28,39 @@ use std::io::{self, Read};
 use oxc_allocator::Allocator;
 use rayon::prelude::*;
 
+/// `--concurrency <n>` / `--concurrency=<n>` 解析（缺省 None = rayon 默认全核）。
+fn parse_concurrency(args: &[String]) -> Result<Option<usize>, String> {
+    let mut found: Option<&str> = None;
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--concurrency" {
+            let Some(v) = args.get(i + 1) else {
+                return Err("--concurrency requires a positive integer".into());
+            };
+            found = Some(v.as_str());
+            i += 2;
+            continue;
+        }
+        if let Some(v) = args[i].strip_prefix("--concurrency=") {
+            found = Some(v);
+        }
+        i += 1;
+    }
+    let Some(raw) = found else {
+        return Ok(None);
+    };
+    let n: usize = raw
+        .parse()
+        .map_err(|_| format!("--concurrency expects a positive integer, got '{raw}'"))?;
+    if n == 0 {
+        return Err("--concurrency must be >= 1".into());
+    }
+    Ok(Some(n))
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    let concurrency = parse_concurrency(&args).unwrap_or_else(|e| protocol::fatal(&e));
     let root = args
         .iter()
         .position(|a| a == "--root")
@@ -62,34 +93,45 @@ fn main() {
     );
 
     // 文件级并行（T2.6）：rayon par_iter，collect 保序 → 诊断顺序与串行一致
-    //（M1-DR4 确定性）；每文件独立 arena，峰值 ≈ 线程数 × 最大单文件
-    let file_results: Vec<Option<(analyze::FileOutput, String)>> = input
-        .files
-        .par_iter()
-        .map(|file| {
-            let abs = if file.starts_with('/') {
-                std::path::PathBuf::from(file)
-            } else {
-                root.join(file)
-            };
-            let Ok(source) = std::fs::read_to_string(&abs) else {
-                return None; // 读不到的文件跳过（Bun 侧已做过存在性筛选）
-            };
-            let rel = abs
-                .strip_prefix(&root)
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_else(|_| file.clone());
-            let allocator = Allocator::default();
-            let out = analyze::analyze_file(
-                &allocator,
-                &rel,
-                &source,
-                &rules,
-                want_cycles, // 边原料仅循环检测开启时收集（零开销原则）
-            );
-            Some((out, rel))
-        })
-        .collect();
+    //（M1-DR4 确定性）；每文件独立 arena，峰值 ≈ 线程数 × 最大单文件。
+    // `--concurrency <n>` 可限制线程池大小（缺省 rayon 默认全核）。
+    let run_analysis = || -> Vec<Option<(analyze::FileOutput, String)>> {
+        input
+            .files
+            .par_iter()
+            .map(|file| {
+                let abs = if file.starts_with('/') {
+                    std::path::PathBuf::from(file)
+                } else {
+                    root.join(file)
+                };
+                let Ok(source) = std::fs::read_to_string(&abs) else {
+                    return None; // 读不到的文件跳过（Bun 侧已做过存在性筛选）
+                };
+                let rel = abs
+                    .strip_prefix(&root)
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_else(|_| file.clone());
+                let allocator = Allocator::default();
+                let out = analyze::analyze_file(
+                    &allocator,
+                    &rel,
+                    &source,
+                    &rules,
+                    want_cycles, // 边原料仅循环检测开启时收集（零开销原则）
+                );
+                Some((out, rel))
+            })
+            .collect()
+    };
+    let file_results = match concurrency {
+        Some(n) => rayon::ThreadPoolBuilder::new()
+            .num_threads(n)
+            .build()
+            .unwrap_or_else(|e| protocol::fatal(&format!("rayon thread pool: {e}")))
+            .install(run_analysis),
+        None => run_analysis(),
+    };
 
     let mut diagnostics = Vec::new();
     let mut scanned = 0usize;
@@ -168,4 +210,31 @@ fn line_col_of(root: &std::path::Path, cycle: &graph::CycleDiag) -> (u32, u32) {
         return lm.to_line_col(cycle.span.start);
     }
     (1, 1) // 读不到源码（扫描后被删等）→ 退化 1:1，不阻塞输出
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_concurrency;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn concurrency_default_and_forms() {
+        assert_eq!(parse_concurrency(&args(&[])), Ok(None));
+        assert_eq!(
+            parse_concurrency(&args(&["--concurrency", "4"])),
+            Ok(Some(4))
+        );
+        assert_eq!(parse_concurrency(&args(&["--concurrency=2"])), Ok(Some(2)));
+    }
+
+    #[test]
+    fn concurrency_rejects_invalid_values() {
+        assert!(parse_concurrency(&args(&["--concurrency"])).is_err());
+        assert!(parse_concurrency(&args(&["--concurrency", "0"])).is_err());
+        assert!(parse_concurrency(&args(&["--concurrency", "abc"])).is_err());
+        assert!(parse_concurrency(&args(&["--concurrency=-1"])).is_err());
+    }
 }

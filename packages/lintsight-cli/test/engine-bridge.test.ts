@@ -165,6 +165,32 @@ describe('engine-bridge: pipeline 集成（degraded 透传）', () => {
     }
   })
 
+  test('--concurrency 透传：引擎进程收到 --concurrency <n>', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-engine-conc-'))
+    const argsFile = path.join(dir, 'args.txt')
+    const fake = path.join(dir, 'args-engine.sh')
+    const restore = setEngineBin(fake)
+    try {
+      const rules = JSON.stringify(expectedEngineRules())
+      await writeFile(
+        fake,
+        `#!/bin/sh
+printf '%s\\n' "$@" > "${argsFile}"
+printf '%s\\n' '{"type":"summary","version":"test","files":0,"rules":${rules}}'
+`
+      )
+      await chmod(fake, 0o755)
+      const r = await runEngine(['a.ts'], { cwd: dir, concurrency: 3 })
+      expect(r.degraded).toBe(false)
+      const recorded = (await Bun.file(argsFile).text()).trim().split('\n')
+      expect(recorded).toContain('--concurrency')
+      expect(recorded).toContain('3')
+    } finally {
+      restore()
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   test('R1 降级→恢复：缓存 M1 不得让引擎诊断永久缺失（文件内容不变重扫）', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-engine-recover-'))
     const fake = path.join(dir, 'fake-engine.sh')

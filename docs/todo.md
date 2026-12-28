@@ -185,10 +185,10 @@
 ### 平台契约与交付欠账（requirements §9「M1~M2 建议做」）
 
 - [x] **pathEvents 进 contract**（M3 T3.1 一并完成）：契约 v2——`PathEvent` 定义在 @lintsight/diagnostic，`LintsightDiagnostic.pathEvents` 承载（空省略），golden 重生成为 report-v2.json（diff 仅 contractVersion 口径，无诊断面漂移）
-- [ ] **迁移工具 v0**：eslint.config → lintsight.config 映射报告（FR-502 的 v0 部分）
+- [x] **迁移工具 v0**（2026-12-29）：`lintsight migrate --from eslint [--config] [--output] [--json]` ✅ `config-bridge/migrate.ts` 静态解析 eslint.config.* / .eslintrc.json（不执行配置 JS）→ 规则等价映射报告（✅/🔄/➖）+ 初版 lintsight.config.json（仅写 ✅ 项）；v0 边界（options/spread/作用域）显式告警；6 例测试（config-bridge + CLI，含子命令接线）
 - [x] GitLab CI 模板（SARIF 输出已有，补 CI 集成样例）——M3 T3.2 一并完成（README「CI 集成与分发」）
-- [ ] 平台对接协议评审（诊断指纹 / 抑制同步 / AI 研判字段——与平台团队联合评审）
-- [ ] 引擎 `--concurrency` 参数（T2.6 备案：默认全核，可调未做）
+- [ ] 平台对接协议评审（诊断指纹 / 抑制同步 / AI 研判字段——需平台团队参与；提案与分期见 `docs/upgrade/o2-*.md` / `o4-*.md`）
+- [x] 引擎 `--concurrency` 参数（2026-12-29）：`lintsight-engine --concurrency <n>` / `--concurrency=<n>`（正整数，缺省全核；非法值 exit 2）；Bun `runEngine` / pipeline / CLI `--concurrency <n>` 透传；Rust 2 组解析测试 + 透传回归测试
 
 ## M3 最小收口（执行级 · 2026-10-15 拍板收敛）
 
@@ -199,7 +199,7 @@
 ### T3.1 SARIF 消费面补强（code-viewer 试用报告 §7 B3）
 
 - [x] SARIF 字段补强：`version`/`semanticVersion`、`partialFingerprints`（指纹并入，供 Code Scanning 去重）、`helpUri`/规则文档链接、`relatedLocations`（taint 证据链 pathEvents → SARIF 相关位置）——契约 v2（`pathEvents` 进 `LintsightDiagnostic`）+ SARIF 重写（rules 元数据 / codeFlows+relatedLocations 双写 / partialFingerprints / toolVersion），sarif.test.ts 7 组结构断言锁定
-- [ ] 用 GitHub Code Scanning / GitLab SAST 消费面做一次上传实测（字段完备性以真实平台接收为准）
+- [ ] 用 GitHub Code Scanning / GitLab SAST 消费面做一次上传实测（需真实仓库/平台凭证；本地 schema 校验与上传步骤见 `docs/upgrade/o3-*.md`）
 - [x] 验收（代码面）：SARIF schema 结构测试更新完成；平台无警告实测待上一条
 
 ### T3.2 交付欠账收口

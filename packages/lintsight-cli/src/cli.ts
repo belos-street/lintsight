@@ -8,10 +8,12 @@ import {
 } from '@lintsight/formatter'
 import { registry } from '@lintsight/diagnostic/registry'
 import { createLogger, type LogLevel } from '@lintsight/shared'
+import { runMigrateCommand } from './migrate'
 
 const args = process.argv.slice(2)
 
-const usage = `lintsight v${pkg.version} — usage: lintsight <paths...> [--config <lintsight.config.json>] [--format json|text|sarif] [--output <file>] [--log-level debug|info|warn|error] [--fix] [--no-cache]`
+const usage = `lintsight v${pkg.version} — usage: lintsight <paths...> [--config <lintsight.config.json>] [--format json|text|sarif] [--output <file>] [--log-level debug|info|warn|error] [--concurrency <n>] [--fix] [--no-cache]
+       lintsight migrate --from eslint [--config <eslint.config.js>] [--output <lintsight.config.json>] [--json]`
 
 function readOption(name: string): string | undefined {
   const i = args.indexOf(name)
@@ -25,6 +27,9 @@ if (args.includes('--version') || args.includes('-v')) {
 if (args.includes('--help') || args.includes('-h')) {
   console.log(usage)
   process.exit(0)
+}
+if (args[0] === 'migrate') {
+  process.exit(await runMigrateCommand(args.slice(1)))
 }
 
 const format = readOption('--format') ?? 'json'
@@ -40,10 +45,27 @@ if (!['debug', 'info', 'warn', 'error'].includes(logLevel)) {
   process.exit(2)
 }
 
-const optionNames = ['--format', '--log-level', '--config', '--output']
+const optionNames = [
+  '--format',
+  '--log-level',
+  '--config',
+  '--output',
+  '--concurrency'
+]
 const paths = args.filter(
   (a, i) => !a.startsWith('-') && !optionNames.includes(args[i - 1]) // 前一个是选项名 → 当前是选项值
 )
+
+let concurrency: number | undefined
+if (args.includes('--concurrency')) {
+  const raw = readOption('--concurrency')
+  const n = raw === undefined ? NaN : Number(raw)
+  if (!Number.isInteger(n) || n < 1) {
+    console.error(`lintsight: --concurrency 期望正整数，得到 '${raw ?? ''}'`)
+    process.exit(2)
+  }
+  concurrency = n
+}
 
 if (paths.length === 0) {
   console.error(usage)
@@ -55,7 +77,8 @@ const result = await runPipeline(paths, {
   config: readOption('--config'),
   logLevel: logLevel as LogLevel,
   fix: args.includes('--fix'),
-  cache: !args.includes('--no-cache')
+  cache: !args.includes('--no-cache'),
+  concurrency
 })
 if (result.error) logger.error(result.error)
 if (result.report) {

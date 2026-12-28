@@ -179,6 +179,8 @@ export interface PipelineOptions {
   fix?: boolean
   /** 内容哈希缓存（T1.16），默认开启；--no-cache 关闭 */
   cache?: boolean
+  /** 引擎文件级并行线程数（--concurrency），缺省全核 */
+  concurrency?: number
 }
 
 /** 运行错误统一出口（M1-DR3）：任何未预期异常（IO/权限/虚拟化/写盘）都必须收敛为
@@ -465,7 +467,8 @@ async function runPipelineInner(
         cwd,
         arch,
         tsPaths,
-        logger
+        logger,
+        concurrency: opts.concurrency
       }
     )
     if (engineResult.degraded) {

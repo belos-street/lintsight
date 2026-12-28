@@ -342,6 +342,8 @@ export async function runEngine(
     logger?: Logger
     /** 子进程超时（R3）；超时 kill → 降级纯 M1 */
     timeoutMs?: number
+    /** 引擎文件级并行线程数（原 --concurrency）；缺省引擎默认全核 */
+    concurrency?: number
   } = {}
 ): Promise<EngineRunResult> {
   const cwd = opts.cwd ?? process.cwd()
@@ -350,9 +352,13 @@ export async function runEngine(
     return { diagnostics: null, degraded: false }
   }
   const timeoutMs = opts.timeoutMs ?? DEFAULT_PROCESS_TIMEOUT_MS
+  const engineArgs = [bin, '--root', cwd]
+  if (opts.concurrency !== undefined) {
+    engineArgs.push('--concurrency', String(opts.concurrency))
+  }
 
   try {
-    const proc = Bun.spawn([bin, '--root', cwd], {
+    const proc = Bun.spawn(engineArgs, {
       cwd,
       stdin: 'pipe',
       stdout: 'pipe',

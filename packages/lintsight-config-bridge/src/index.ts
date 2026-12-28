@@ -477,3 +477,11 @@ export async function generateOxlintrc(
 
 /** tsconfig.json 是 JSONC（注释/尾逗号）——供 cli 侧读取 tsconfig paths（FR-304 别名兜底） */
 export { parseJsonc } from './jsonc'
+
+/** lintsight migrate v0：eslint.config.* / .eslintrc.json 静态映射（FR-502 最小版） */
+export { formatMigrationReport, migrateFromEslintConfig } from './migrate'
+export type {
+  EslintMigrationResult,
+  EslintRuleMapping,
+  MigrateStatus
+} from './migrate'
