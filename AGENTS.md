@@ -40,13 +40,24 @@ lintsight/
 │  └─ rules-core/                 # @lintsight/rules-core：自有规则源码（每规则一文件，纯 JS）
 ├─ plugins/
 │  └─ lintsight-rules/            # 规则集构建产物（bun build 聚合，自包含单文件，提交 git）——oxlint 嵌入式 runtime 不支持相对 import，禁止手改此文件
+├─ crates/lintsight-engine/       # M2 Rust 深度引擎（sidecar，oxc crates 直连）
+│  └─ src/
+│     ├─ main.rs                  #   CLI 参数（--root/--concurrency）+ 编排 + 图后处理
+│     ├─ protocol.rs              #   JSON Lines 协议 DTO / emit / fatal
+│     ├─ analyze.rs               #   单文件分析驱动 + 诊断整形
+│     ├─ context.rs               #   FileContext / LineMap（IR 消费面）
+│     ├─ taint/                   #   taint 引擎能力（mod/state/resolve/eval，不含规则 id）
+│     ├─ rules/                   #   规则层：mod.rs（EngineRule/registry）+ 单规则一文件 + tests.rs
+│     └─ analysis/                #   通用分析：arch.rs / graph.rs / pkgexports.rs
 ├─ fixtures/                      # 规则用例契约（断言依赖行/列布局——禁止格式化此目录；首行 // @ts-nocheck 是 IDE 对故意坏代码的静音标记，勿删）
 ├─ lintsight.config.json          # 引擎自身 dogfood 配置（config-bridge 消费）
 ├─ docs/
+│  ├─ assets/                     # README 资产（architecture.svg 双引擎架构图，源文件同目录维护）
 │  ├─ requirements/               # 需求与总体技术设计（v0.x 版本化）
 │  ├─ design/                     # 里程碑设计文档（design-m1-v0.1.md）
 │  ├─ spikes/                     # spike/竖切验证报告（可验证证据）
 │  ├─ upgrade/                    # 后续升级路线 O1~O8 详细工作计划
+│  ├─ review-remediation-v0.1.md  # 多维度 Review 修复/优化清单
 │  └─ archive/todo.md             # 历史执行 Todo（M1~M3，已归档）
 ├─ corpus/                        # 回归语料库（M0 交付物，暂未建）
 └─ .agents/skills/                # 工程技能（oxc-toolchain / rule-authoring / belos-street）
@@ -56,19 +67,22 @@ lintsight/
 
 ```bash
 bun install                 # 安装（bun.lock 提交，禁 npm/pnpm/yarn）
-bun run test                # 全部测试（先自动构建规则集产物；⚠️ 用 bun run test 而非裸 bun test——后者会扫到 corpus/ 里第三方库的测试）
+bun run test                # 全部 Bun 测试（先自动构建规则集产物；⚠️ 用 bun run test 而非裸 bun test——后者会扫到 corpus/ 里第三方库的测试）
 bun run cli -- <paths>      # 扫描（exit: 0 无 error / 1 有 error / 2 运行错误）
+bun run cli -- migrate --from eslint [--config <file>] [--output <lintsight.config.json>]  # ESLint 配置迁移报告（v0）
 bun run lint                # dev-lint（按目录收窄到 packages+plugins，勿全仓扫——fixtures 是故意的坏代码）
 bun run lint:fix
 bun run format              # oxfmt（fixtures 已排除）
+bun run test:rust           # Rust 引擎测试（cargo test --manifest-path crates/lintsight-engine/Cargo.toml）
+bun run lint:rust           # Rust 门禁（cargo clippy --all-targets -- -D warnings）
 bun run build:rules         # 规则源（packages/rules-core）聚合为自包含产物（bun test 已自动执行）
 bun run build:binary        # 先 cargo build --release 引擎 + bun build --compile 单文件（产物 59MB，dist/ 已 gitignore）
 bun run bench               # hyperfine 万行基准（--no-cache 冷扫；<10s 硬门禁 + 回退 >15% 拦截）
-bun run corpus:sync         # 语料库同步（zod/dayjs 锁定 tag 浅克隆到 corpus/repos/）
+bun run corpus:sync         # 语料库同步（6 个锁定 tag 浅克隆到 corpus/repos/）
 bun run corpus:check        # 语料库基线：全量扫描 + 双报率 0 断言 + 指纹级基线 diff（-- --save 重建基线）
 ```
 
-环境变量：`OXLINT_BIN` 显式指定 oxlint 可执行文件（平台 worker / CI 镜像场景）。
+环境变量：`OXLINT_BIN` 显式指定 oxlint 可执行文件（平台 worker / CI 镜像场景）；`OXLINT_ENGINE_BIN` 显式指定深度引擎二进制（缺失/失败 fail-open 降级纯 M1）。
 
 ## 代码风格
 
@@ -79,6 +93,8 @@ bun run corpus:check        # 语料库基线：全量扫描 + 双报率 0 断�
 ## 开发纪律
 
 - **写规则前必读** `.agents/skills/rule-authoring`（用例先行 → meta 完备 → 语料库门禁 → 注册表登记）。
+  - JS 规则：`packages/rules-core/src/rules/<rule>.js` + fixture + 注册表；
+  - Rust 引擎规则：`crates/lintsight-engine/src/rules/` 下按域放单文件（taint 规则放 `rules/taint/<rule>.rs` 并登记到 `rules/taint/mod.rs`），能力算法放 `taint/`/`analysis/` 不写规则 id；行为测试放 `rules/tests.rs`（或对应模块子目录），登记后 `registry.test.ts` 会递归扫描源码自动校验。
 - **动 oxlint 配置 / spike / 升级前必读** `.agents/skills/oxc-toolchain`。
 - **写码 / review / 写文档前**参考 `.agents/skills/belos-street`。
 - spike 任务必须产出可验证证据（`docs/spikes/` 报告）才算完成。
@@ -86,7 +102,7 @@ bun run corpus:check        # 语料库基线：全量扫描 + 双报率 0 断�
 - fixtures 是规则的用例契约：改实现不改用例 = 没改对；放宽断言必须在 PR 说明。
 - 报告 golden file：`packages/lintsight-cli/test/__golden__/`——报告 schema 或规则面变化的 diff 即评审信号；重新生成：删除该文件重跑 `bun test`。
 - ⚠️ **Bun workspaces 链接坑**：member 的 package.json 依赖变更后 `bun install` 可能不重建链接（报 no changes 但模块找不到）——删除该 member 的 `node_modules/` 再 `bun install`。
-- 提交前：`bun run format && bun run lint && bun test` 全绿。
+- 提交前全绿：`bun run format && bun run lint && bun run test`，以及 Rust 侧 `cargo fmt --manifest-path crates/lintsight-engine/Cargo.toml -- --check && bun run lint:rust && bun run test:rust`。
 
 ## 文档索引
 
@@ -102,4 +118,6 @@ bun run corpus:check        # 语料库基线：全量扫描 + 双报率 0 断�
 | [docs/spikes/tsgolint-spike3.md](docs/spikes/tsgolint-spike3.md) | spike ③：tsgolint 类型感知实测（跑通性/兼容坑/no-misused-promises/sourceCode 能力） |
 | [docs/spikes/taint-poc-spike5.md](docs/spikes/taint-poc-spike5.md) | spike ⑤：taint 竖切预演（CFG worklist 传播模型/sanitizer/不动点） |
 | [docs/upgrade/README.md](docs/upgrade/README.md) | 后续升级路线 O1~O8 详细工作计划（当前活跃规划） |
+| [docs/review-remediation-v0.1.md](docs/review-remediation-v0.1.md) | 多维度 Review 修复与优化清单（R1~R6 已落地 + 后续路线） |
 | [docs/archive/todo.md](docs/archive/todo.md) | 历史执行 Todo（M1~M3，已归档） |
+| [docs/assets/architecture.svg](docs/assets/architecture.svg) | README 双引擎架构图（SVG 源文件） |

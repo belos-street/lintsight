@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" role="img" aria-labelledby="title desc">
+  <title id="title">lintsight 双引擎架构</title>
+  <desc id="desc">lintsight CLI（Bun 编排层）通过 sidecar JSON Lines 调用 Rust 深度引擎，通过 oxlint 配置调用 M1 基座，诊断经合并层归一化后输出 json、text、SARIF 2.1.0 报告。</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#6d28d9"/>
+    </marker>
+    <marker id="arrow-cyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#0e7490"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#059669"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+    <style>
+      text { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #0f172a; }
+      .h1 { font-size: 18px; font-weight: 700; }
+      .h2 { font-size: 15px; font-weight: 700; }
+      .body { font-size: 13px; fill: #334155; }
+      .small { font-size: 11.5px; fill: #64748b; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+      .label { font-size: 12px; font-weight: 600; fill: #475569; }
+      .card { filter: url(#shadow); }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1200" height="760" rx="18" fill="#f8fafc"/>
+  <rect x="0.5" y="0.5" width="1199" height="759" rx="17.5" fill="none" stroke="#e2e8f0"/>
+
+  <!-- CLI 编排层 -->
+  <g class="card">
+    <rect x="140" y="28" width="920" height="126" rx="14" fill="#eef2ff" stroke="#818cf8" stroke-width="1.5"/>
+    <text x="166" y="58" class="h1">lintsight CLI · Bun 编排层</text>
+    <text x="1034" y="57" text-anchor="end" class="small">单一入口 · 确定性输出</text>
+
+    <rect x="162" y="76" width="204" height="58" rx="9" fill="#ffffff" stroke="#c7d2fe"/>
+    <text x="174" y="98" class="label">配置桥接</text>
+    <text x="174" y="117" class="small">lintsight.config.json → .oxlintrc</text>
+
+    <rect x="378" y="76" width="204" height="58" rx="9" fill="#ffffff" stroke="#c7d2fe"/>
+    <text x="390" y="98" class="label">内容缓存（M1）</text>
+    <text x="390" y="117" class="small">文件哈希 · typeAware 环境指纹</text>
+
+    <rect x="594" y="76" width="204" height="58" rx="9" fill="#ffffff" stroke="#c7d2fe"/>
+    <text x="606" y="98" class="label">Vue SFC 处理器</text>
+    <text x="606" y="117" class="small">虚拟块 · 1:1 位置回映射</text>
+
+    <rect x="810" y="76" width="228" height="58" rx="9" fill="#ffffff" stroke="#c7d2fe"/>
+    <text x="822" y="98" class="label">诊断合并</text>
+    <text x="822" y="117" class="small">归一化 · 指纹 · 排序 · supersedes</text>
+  </g>
+
+  <!-- CLI → 双引擎 -->
+  <line x1="390" y1="154" x2="390" y2="214" stroke="#6d28d9" stroke-width="2" marker-end="url(#arrow-purple)"/>
+  <text x="400" y="180" class="mono" fill="#6d28d9">spawn + JSON Lines</text>
+  <text x="400" y="198" class="small">stdin 文件清单 / 配置 → stdout 诊断流</text>
+
+  <line x1="870" y1="154" x2="870" y2="214" stroke="#0e7490" stroke-width="2" marker-end="url(#arrow-cyan)"/>
+  <text x="880" y="180" class="mono" fill="#0e7490">oxlint --config</text>
+  <text x="880" y="198" class="small">JSON 诊断输出</text>
+
+  <!-- M2 深度引擎 -->
+  <g class="card">
+    <rect x="70" y="220" width="520" height="274" rx="14" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.5"/>
+    <text x="96" y="253" class="h1">M2 · lintsight-engine（Rust sidecar）</text>
+    <text x="96" y="275" class="body">oxc crates 直连 · 9 条引擎规则 · 证据链诊断</text>
+
+    <rect x="94" y="292" width="472" height="48" rx="8" fill="#ffffff" stroke="#ddd6fe"/>
+    <text x="108" y="313" class="mono" fill="#5b21b6">rules/</text>
+    <text x="178" y="313" class="body">EngineRule + registry（5 taint · no-eval · 3 治理）</text>
+    <text x="108" y="331" class="small">登记期 TaintTables 交叠校验 · 规则一文件</text>
+
+    <rect x="94" y="348" width="472" height="48" rx="8" fill="#ffffff" stroke="#ddd6fe"/>
+    <text x="108" y="369" class="mono" fill="#5b21b6">taint/</text>
+    <text x="178" y="369" class="body">CFG worklist · pathEvents 证据链</text>
+    <text x="108" y="387" class="small">state / resolve / eval：source → propagation* → [sanitizer] → sink</text>
+
+    <rect x="94" y="404" width="472" height="48" rx="8" fill="#ffffff" stroke="#ddd6fe"/>
+    <text x="108" y="425" class="mono" fill="#5b21b6">analysis/</text>
+    <text x="198" y="425" class="body">arch-boundaries · import 图（SCC）· package exports</text>
+    <text x="108" y="443" class="small">通用分析能力，与规则策略解耦</text>
+
+    <text x="96" y="476" class="small">fail-open：缺失 / 崩溃 / 超时 → 自动降级纯 M1 扫描</text>
+  </g>
+
+  <!-- M1 oxlint 基座 -->
+  <g class="card">
+    <rect x="620" y="220" width="510" height="274" rx="14" fill="#ecfeff" stroke="#22d3ee" stroke-width="1.5"/>
+    <text x="646" y="253" class="h1">M1 · oxlint 基座</text>
+    <text x="646" y="275" class="body">解析 / 调度 / 并行 / 规则宿主全部复用</text>
+
+    <rect x="644" y="292" width="462" height="48" rx="8" fill="#ffffff" stroke="#a5f3fc"/>
+    <text x="658" y="313" class="label">865+ 内置规则</text>
+    <text x="658" y="331" class="small">correctness / suspicious / perf / 多插件规则集</text>
+
+    <rect x="644" y="348" width="462" height="48" rx="8" fill="#ffffff" stroke="#a5f3fc"/>
+    <text x="658" y="369" class="label">JS Plugins 宿主（ESLint 兼容）</text>
+    <text x="658" y="387" class="small">lintsight/* 27 条自有规则（正确性 11 · 安全 16）</text>
+
+    <rect x="644" y="404" width="462" height="48" rx="8" fill="#ffffff" stroke="#a5f3fc"/>
+    <text x="658" y="425" class="label">type-aware 编排</text>
+    <text x="658" y="443" class="small">oxlint --type-aware（tsgolint 缺失自动降级）</text>
+
+    <text x="646" y="476" class="small">配置由 lintsight CLI 生成并显式传入 --config</text>
+  </g>
+
+  <!-- 双引擎 → 统一诊断模型 -->
+  <line x1="330" y1="494" x2="430" y2="544" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+  <line x1="875" y1="494" x2="775" y2="544" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+  <text x="600" y="524" text-anchor="middle" class="label">诊断流合并</text>
+
+  <g class="card">
+    <rect x="220" y="548" width="760" height="72" rx="14" fill="#ecfdf5" stroke="#34d399" stroke-width="1.5"/>
+    <text x="600" y="576" text-anchor="middle" class="h2">统一诊断模型 · contractVersion 2</text>
+    <text x="600" y="600" text-anchor="middle" class="body">owner（oxlint-native / lintsight-js / lintsight-engine）· 指纹 · 确定性排序 · supersedes 双报消解 · pathEvents</text>
+  </g>
+
+  <!-- 统一模型 → 报告输出 -->
+  <line x1="600" y1="620" x2="600" y2="642" stroke="#059669" stroke-width="2"/>
+  <line x1="275" y1="642" x2="925" y2="642" stroke="#059669" stroke-width="2"/>
+  <line x1="275" y1="642" x2="275" y2="660" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+  <line x1="600" y1="642" x2="600" y2="660" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+  <line x1="925" y1="642" x2="925" y2="660" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+
+  <rect x="160" y="662" width="230" height="56" rx="10" fill="#fff7ed" stroke="#fb923c"/>
+  <text x="275" y="685" text-anchor="middle" class="h2">JSON</text>
+  <text x="275" y="704" text-anchor="middle" class="small">统一报告契约（默认）</text>
+
+  <rect x="485" y="662" width="230" height="56" rx="10" fill="#fff7ed" stroke="#fb923c"/>
+  <text x="600" y="685" text-anchor="middle" class="h2">text</text>
+  <text x="600" y="704" text-anchor="middle" class="small">本地 CLI 阅读</text>
+
+  <rect x="810" y="662" width="230" height="56" rx="10" fill="#fff7ed" stroke="#fb923c"/>
+  <text x="925" y="685" text-anchor="middle" class="h2">SARIF 2.1.0</text>
+  <text x="925" y="704" text-anchor="middle" class="small">codeFlows / relatedLocations</text>
+
+  <text x="600" y="744" text-anchor="middle" class="small">输出即契约 · 仅引擎能力，不含平台服务</text>
+</svg>

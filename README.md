@@ -4,24 +4,9 @@
 
 双引擎架构：**M1** 以 [oxlint](https://github.com/oxc-project/oxc) 为基座（解析 / 调度 / 并行 / 规则宿主全部复用，Bun 封装编排），自有规则走 oxlint JS Plugins；**M2** 为 Rust 深度分析引擎（sidecar），基于 oxc crates 提供污点分析（taint）、CFG 数据流与架构治理规则，并携带完整的路径证据链。
 
-```
-            ┌────────────────────────────────────────────┐
-            │          lintsight CLI（Bun 编排层）         │
-            │  配置桥接 · 缓存 · Vue 虚拟化 · 诊断归一化    │
-            └───────────────┬───────────────┬────────────┘
-                            │               │
-              spawn + JSON Lines     oxlint --config
-                            │               │
-            ┌───────────────▼───┐   ┌───────▼────────────┐
-            │  M2 深度引擎 (Rust) │   │  M1 oxlint 基座     │
-            │  oxc crates 直连    │   │  JS Plugins 宿主    │
-            │  taint / CFG / 图   │   │  865+ 内置规则      │
-            │  lintsight-engine/*│   │  lintsight/*        │
-            └───────────────┬───┘   └───────┬────────────┘
-                            │  诊断合并（指纹 + supersedes 消解）│
-                            ▼               ▼
-                     json / text / SARIF 报告
-```
+![lintsight 双引擎架构](docs/assets/architecture.svg)
+
+> 架构图源文件：`docs/assets/architecture.svg`（纯矢量 SVG，随仓库版本化；修改架构时同步更新）。
 
 ## 特性
 
@@ -79,7 +64,7 @@ json 报告（`--format json` 默认输出）节选：
 
 ```json
 {
-  "contractVersion": "1",
+  "contractVersion": "2",
   "ruleId": "lintsight-engine/no-path-traversal",
   "severity": "error",
   "message": "Untrusted filename from fs.readdirSync reaches fs.readFileSync without sanitization; …",
@@ -88,9 +73,9 @@ json 报告（`--format json` 默认输出）节选：
   "fingerprint": "9c1f…",
   "owner": "lintsight-engine",
   "pathEvents": [
-    { "kind": "source", "node": "fs.readdirSync", "offset": 231 },
-    { "kind": "propagation", "node": "path.join", "offset": 470 },
-    { "kind": "sink", "node": "fs.readFileSync", "offset": 512 }
+    { "kind": "source", "node": "fs.readdirSync", "offset": 231, "line": 8, "column": 16 },
+    { "kind": "propagation", "node": "path.join", "offset": 470, "line": 16, "column": 20 },
+    { "kind": "sink", "node": "fs.readFileSync", "offset": 512, "line": 18, "column": 5 }
   ]
 }
 ```
@@ -296,9 +281,12 @@ bun run bench           # hyperfine 万行基准：<10s 硬门禁 + 引擎/端�
 
 ```bash
 bun install
-bun run test          # 全部测试（自动构建规则集产物；bun 140 + cargo 46）
+bun run test          # 全部 Bun 测试（自动构建规则集产物；当前 186 用例）
 bun run lint          # dev-lint（0 警告基线）
 bun run format        # oxfmt
+bun run test:rust     # Rust 引擎测试（当前 54 用例）
+bun run lint:rust     # cargo clippy --all-targets -- -D warnings
+cargo fmt --manifest-path crates/lintsight-engine/Cargo.toml -- --check
 ```
 
 写规则前必读 `.agents/skills/rule-authoring`（用例先行 → meta 完备 → 语料库门禁 → 注册表登记）；动 oxlint 配置 / spike / 升级前必读 `.agents/skills/oxc-toolchain`。
@@ -316,10 +304,18 @@ bun run format        # oxfmt
 │  ├─ lintsight-shared        # logger
 │  └─ rules-core              # 自有 JS 规则源码（每规则一文件）
 ├─ plugins/lintsight-rules/   # 规则集聚合产物（自包含单文件，构建生成）
-├─ crates/lintsight-engine/   # M2 Rust 深度引擎（taint / 图 / 架构规则）
+├─ crates/lintsight-engine/   # M2 Rust 深度引擎（sidecar，oxc crates 直连）
+│  └─ src/
+│     ├─ main.rs              #   CLI 参数 + 全流程编排（--concurrency 等）
+│     ├─ protocol.rs          #   JSON Lines 协议 DTO / emit / fatal
+│     ├─ analyze.rs           #   单文件分析驱动 + 诊断整形
+│     ├─ context.rs           #   FileContext / LineMap（IR 消费面）
+│     ├─ taint/               #   taint 能力：mod / state / resolve / eval
+│     ├─ rules/               #   规则接入：mod（trait/registry）+ 单规则一文件 + tests
+│     └─ analysis/            #   通用分析：arch / graph / pkgexports
 ├─ fixtures/                  # 规则用例契约（断言依赖行列布局，勿格式化）
 ├─ corpus/                    # 语料库基线与清单（仓库体 gitignore，corpus:sync 拉取）
-├─ docs/                      # 需求 / 设计 / spike 报告（版本化）
+├─ docs/                      # 需求 / 设计 / spike / upgrade / review / archive（版本化）
 └─ .agents/skills/            # 工程技能（rule-authoring / oxc-toolchain / belos-street）
 ```
 
@@ -341,6 +337,7 @@ bun run format        # oxfmt
 - **M1（oxlint 基座 + Bun 封装）**：已完成——7 个执行切片 + 3 个真实项目试用（127 文件 / 43 诊断 / 误报标注反哺 2 条规则行为）。
 - **M2（Rust 深度引擎）**：已完成——sidecar 协议、CFG taint 引擎、5 条 taint 规则 + `no-eval` + 3 条治理规则（共 9 条引擎规则）、双报消解、SARIF、rayon 并行（当前基准 1.46M LOC/s）；M2.7 精度批次（测试文件豁免 -89% 凭证噪音、taint 边界补齐、消解对扩充、架构能力 3 项）收官。
 - **M3（最小收口）**：已完成——SARIF 消费面补强（codeFlows / relatedLocations / partialFingerprints）、GitLab/GitHub CI 集成样例与二进制分发说明、juice-shop 召回率 17/26（静态可对照面 65%）；2026-12-28 Review 修复（缓存正确性、错误路径 exit 2、子进程超时、协议校验、跨平台路径、clippy/文档门禁，见 [review-remediation-v0.1.md](docs/review-remediation-v0.1.md)）。
+- **后续增强（2026-12-29）**：引擎 `--concurrency` 参数、`lintsight migrate --from eslint` v0、Rust 引擎按 `rules/` / `taint/` / `analysis/` 模块化拆分；后续路线见 [docs/upgrade/README.md](docs/upgrade/README.md)（O1~O8 计划，平台向能力仅参考 backlog）。
 - **远期占位（不排期）**：L4 跨过程调用图与跨文件 taint、type-aware taint 增强、LSP/IDE 集成 alpha、高级 fixer 策略、平台化闭环、基线抑制与平台对接协议。
 
 ## License
