@@ -6,6 +6,9 @@
  * bun test 即 CI 门禁——新规则漏登记此处直接红。
  */
 import { describe, expect, test } from 'bun:test'
+import { readdir, readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import pluginDefault from '../../../plugins/lintsight-rules/index.js'
 import { getRegistryEntry, registry, type Confidence } from '../src/registry'
 
@@ -130,21 +133,34 @@ describe('规则注册表 CI 校验（T1.11）', () => {
     }
   })
 
-  test('引擎规则面同步（M2.7 防漏登记）：引擎已实现规则必须在 JS 侧注册表在册', () => {
-    // ⚠️ 在 crates/lintsight-engine/src/rules.rs 新增引擎规则时，必须同步在此登记
-    // （M2.6 曾漏登记 no-command-injection/no-ssrf/no-prototype-pollution-merge，
-    // 因缺反向校验未红——本断言为最小防线，规则面变化时更新此清单）
-    for (const ruleId of [
-      'lintsight-engine/no-eval',
-      'lintsight-engine/no-path-traversal',
-      'lintsight-engine/no-command-injection',
-      'lintsight-engine/no-ssrf',
-      'lintsight-engine/no-prototype-pollution-merge',
-      'lintsight-engine/arch-boundaries',
-      'lintsight-engine/no-import-cycle',
-      'lintsight-engine/no-deep-import'
-    ]) {
+  test('引擎规则面同步（R6）：源码扫描 ↔ 注册表双向自动校验，防手工清单漂移', async () => {
+    // 手工清单曾在 M3 漏掉 no-open-redirect；改为扫描 Rust 源码中的规则 id 字面量。
+    const rustDir = fileURLToPath(
+      new URL('../../../crates/lintsight-engine/src/', import.meta.url)
+    )
+    const sourceIds = new Set<string>()
+    const files = (await readdir(rustDir)).filter((f) => f.endsWith('.rs'))
+    const texts = await Promise.all(
+      files.sort().map((f) => readFile(path.join(rustDir, f), 'utf8'))
+    )
+    for (const text of texts) {
+      for (const m of text.matchAll(/"(lintsight-engine\/[a-z0-9-]+)"/g)) {
+        sourceIds.add(m[1])
+      }
+    }
+    expect(sourceIds.size).toBeGreaterThan(0)
+    expect(sourceIds.has('lintsight-engine/no-open-redirect')).toBe(true)
+    for (const ruleId of [...sourceIds].sort()) {
       expect(getRegistryEntry(ruleId), `${ruleId} 未登记`).toBeDefined()
+    }
+    // 反向：active 引擎注册表条目必须有源码实现（retired 豁免）
+    for (const entry of registry) {
+      if (entry.owner !== 'lintsight-engine' || entry.status !== 'active')
+        continue
+      expect(
+        sourceIds.has(entry.ruleId),
+        `${entry.ruleId} 注册表条目无源码实现`
+      ).toBe(true)
     }
   })
 })

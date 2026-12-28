@@ -32,6 +32,8 @@ export interface SarifOptions {
 }
 
 interface SarifLocation {
+  /** relatedLocations 需唯一 id（1-based）；codeFlows 嵌套 location 可省略 */
+  id?: number
   physicalLocation: {
     artifactLocation: { uri: string }
     region: { startLine: number; startColumn: number }
@@ -72,8 +74,13 @@ function toRegion(
 }
 
 /** 证据链事件 → SARIF location（message 承载 kind 语义，不落 schema 外字段） */
-function eventLocation(file: string, ev: PathEventLike): SarifLocation {
+function eventLocation(
+  file: string,
+  ev: PathEventLike,
+  id?: number
+): SarifLocation {
   return {
+    ...(id !== undefined ? { id } : {}),
     physicalLocation: {
       artifactLocation: { uri: file },
       region: toRegion(ev.line, ev.column)
@@ -120,7 +127,9 @@ export function formatSarif(
                 ]
               }
             ],
-            relatedLocations: events.map((ev) => eventLocation(d.file, ev))
+            relatedLocations: events.map((ev, i) =>
+              eventLocation(d.file, ev, i + 1)
+            )
           }
         : {}),
       ...(d.fingerprint

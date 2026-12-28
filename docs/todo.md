@@ -217,6 +217,18 @@
 - [x] **召回对照 v0.3**（[spikes/juice-shop-recall-v0.3.md](spikes/juice-shop-recall-v0.3.md)）：recalled 10 → **17**（+redirect×2、+localXss/xssBonus/restfulXss（同组件不同 vuln-line）、+directoryListing/accessLog），pending-human 16 → 9；静态可对照面召回率 **65%**（17/26）。EXTRA_ANCHORS 补 5 挑战锚点（redirect×2 → routes/redirect.ts；XSS×3 → search-result.component.ts，依据官方 vuln-code-snippet vuln-line 标记，照 ssrfChallenge 先例；codefixes 方法体片段结构残缺不可解析是 v0.2 对照的盲区）
 - [x] 验收：corpus 基线 3408 → 3453（+45 全归因：no-serve-index 32 + trust-bypass 9 + open-redirect 3 + pp 撞名连带 1），golden +8 全为新 fixture 预期诊断零回归，双报率 0，全门禁绿（bun 164+1 golden 重生成 / cargo 51 / bench Δ6.2% 无回退）
 
+## Review 修复与优化（2026-12-28）
+
+> 清单与验收记录：[review-remediation-v0.1.md](review-remediation-v0.1.md)
+
+- [x] R1 缓存正确性重构：缓存只存 oxlint（M1）诊断（v2 条目）；引擎诊断每轮全量重算（降级恢复 / 全局图规则增量完整 / tsconfig/package.json 即时生效）；干净文件也写空数组；typeAware 环境指纹（tsconfig + tsgolint）进缓存键
+- [x] R2 错误路径统一 exit 2：pipeline 外层异常收敛 + `--output` 写盘失败 catch（不可读 `.vue` 契约测试）
+- [x] R3 子进程超时（默认 120s，超时 kill：oxlint 失败 / engine 降级）+ 引擎 JSONL 协议严格校验（字段/记录/尾 summary）
+- [x] R4 跨平台路径解析：`fileURLToPath` + `path.join`（bridge / RuleTester / 脚本）
+- [x] R5 Rust 门禁：clippy `-D warnings` 零告警 + clippy/fmt 清理（`member_name` 死循环、冗余 return、测试常量命名）；新增 `bun run lint:rust` / `test:rust`
+- [x] R6 测试与文档漂移：注册表测试改源码扫描双向校验（覆盖 no-open-redirect）；SARIF relatedLocations 补唯一 id；README/缓存说明/规则数/性能口径同步
+- ⏭ 后续优化（O1~O8，见清单）：分析深度（绑定感知解析 / 跨过程 taint / 调用图）、基线抑制、SARIF 官方 schema CI + 平台上传实测、指纹稳定性、fuzz、扫描面 `.gitignore` 语义等
+
 ## 远期占位（原 M3 草案整体移入 · 择机，不排期）
 
 > 2026-10-15 评审结论：以下均为「企业级规模化」方向，超出最小闭环诉求，随需求触发再立项（届时按需起草 design-m4）。

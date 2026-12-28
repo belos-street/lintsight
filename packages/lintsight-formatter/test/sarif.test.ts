@@ -159,6 +159,9 @@ describe('formatSarif（SARIF 2.1.0）', () => {
       'sink: fs.readFileSync'
     )
     expect(taint.relatedLocations).toHaveLength(2)
+    // R6：relatedLocations 唯一 id（1-based，消费者跳转锚点）
+    expect(taint.relatedLocations[0].id).toBe(1)
+    expect(taint.relatedLocations[1].id).toBe(2)
     expect(taint.relatedLocations[1].message.text).toBe('sink: fs.readFileSync')
     // kind 语义只进 message.text，location 上不出现 schema 外字段
     expect(taint.relatedLocations[0].kind).toBeUndefined()
