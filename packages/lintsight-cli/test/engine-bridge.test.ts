@@ -12,7 +12,8 @@ import {
   missingEngineRules,
   resolveEngineBin,
   resolveTsPaths,
-  runEngine
+  runEngine,
+  typeAwareEnvFingerprint
 } from '../src/engine-bridge'
 import { runPipeline } from '../src/pipeline'
 
@@ -163,6 +164,61 @@ describe('engine-bridge: pipeline 集成（degraded 透传）', () => {
       await rm(dir, { recursive: true, force: true })
     }
   })
+
+  test('R1 降级→恢复：缓存 M1 不得让引擎诊断永久缺失（文件内容不变重扫）', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-engine-recover-'))
+    const fake = path.join(dir, 'fake-engine.sh')
+    const restore = setEngineBin(fake)
+    try {
+      await writeFile(
+        path.join(dir, '.oxlintrc.json'),
+        JSON.stringify({ rules: { 'no-var': 'error' } })
+      )
+      await writeFile(path.join(dir, 'a.ts'), 'var a = 1\nconsole.log(a)\n')
+      const rules = JSON.stringify(expectedEngineRules())
+      await writeFile(
+        fake,
+        `#!/bin/sh
+if [ -f "${dir}/healthy" ]; then
+  printf '%s\\n' '{"type":"diagnostic","ruleId":"lintsight-engine/no-eval","severity":"error","message":"eval()","file":"a.ts","span":{"offset":0,"length":3,"line":1,"column":1}}'
+  printf '%s\\n' '{"type":"summary","version":"test","files":1,"rules":${rules}}'
+else
+  echo boom >&2
+  exit 2
+fi
+`
+      )
+      await chmod(fake, 0o755)
+
+      // 首轮引擎失败：M1 结果正常，缓存落盘（只含 M1）
+      const r1 = await runPipeline(['.'], { cwd: dir })
+      expect(r1.degraded).toBe(true)
+      expect(
+        r1.report?.diagnostics.some((d) => d.ruleId === 'eslint/no-var')
+      ).toBe(true)
+      expect(
+        r1.report?.diagnostics.some(
+          (d) => d.ruleId === 'lintsight-engine/no-eval'
+        )
+      ).toBe(false)
+
+      // 引擎恢复，文件内容不变（M1 全缓存命中）→ 引擎诊断必须恢复
+      await writeFile(path.join(dir, 'healthy'), '1')
+      const r2 = await runPipeline(['.'], { cwd: dir })
+      expect(r2.degraded).toBe(false)
+      expect(
+        r2.report?.diagnostics.some((d) => d.ruleId === 'eslint/no-var')
+      ).toBe(true)
+      expect(
+        r2.report?.diagnostics.some(
+          (d) => d.ruleId === 'lintsight-engine/no-eval'
+        )
+      ).toBe(true)
+    } finally {
+      restore()
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('engine-bridge: 双报消解集成（T2.5 supersedes）', () => {
@@ -256,6 +312,28 @@ describe('engine-bridge: arch 规则集成（T2.4）', () => {
       } finally {
         await rm(empty, { recursive: true, force: true })
       }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('R1 typeAwareEnvFingerprint：tsconfig 内容变化 → 指纹变化；缺文件 fail-open', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-ta-fp-'))
+    try {
+      const f1 = await typeAwareEnvFingerprint(dir)
+      expect(f1).toMatch(/^[0-9a-f]{64}$/)
+      await writeFile(
+        path.join(dir, 'tsconfig.json'),
+        JSON.stringify({ compilerOptions: { strict: true } })
+      )
+      const f2 = await typeAwareEnvFingerprint(dir)
+      expect(f2).not.toBe(f1)
+      await writeFile(
+        path.join(dir, 'tsconfig.json'),
+        JSON.stringify({ compilerOptions: { strict: false } })
+      )
+      const f3 = await typeAwareEnvFingerprint(dir)
+      expect(f3).not.toBe(f2)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -395,6 +473,77 @@ describe('engine-bridge: arch 规则集成（T2.4）', () => {
 })
 
 describe('engine-bridge: FR-304②③ opt-in 引擎能力（importCycles / enforceExports）', () => {
+  test('R1 图规则与部分缓存：改一个文件形成 a↔b 环仍能检出；改回无环旧诊断消失', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-cycle-cache-'))
+    try {
+      await cp(path.join(PROJECT_ROOT, 'plugins'), path.join(dir, 'plugins'), {
+        recursive: true
+      })
+      await writeFile(
+        path.join(dir, 'lintsight.config.json'),
+        JSON.stringify({
+          rules: { 'lintsight/no-empty-catch': 'error' },
+          arch: { zones: [], importCycles: true }
+        })
+      )
+      const badA = [
+        "import { b } from './b'",
+        'try {',
+        '  const x = b',
+        '  console.log(x)',
+        '} catch (e) {}',
+        'export const a = 1',
+        ''
+      ].join('\n')
+      const cleanB = [
+        'try {',
+        '  console.log(1)',
+        '} catch (e) {}',
+        'export const b = 2',
+        ''
+      ].join('\n')
+      const cyclicB = [
+        "import { a } from './a'",
+        'try {',
+        '  console.log(a)',
+        '} catch (e) {}',
+        'export const b = 2',
+        ''
+      ].join('\n')
+      await writeFile(path.join(dir, 'a.ts'), badA)
+      await writeFile(path.join(dir, 'b.ts'), cleanB)
+
+      // 首轮：无环；两文件均有 M1 诊断 → 均写缓存
+      const r1 = await runPipeline(['.'], { cwd: dir })
+      expect(
+        r1.report?.diagnostics.filter(
+          (d) => d.ruleId === 'lintsight-engine/no-import-cycle'
+        )
+      ).toHaveLength(0)
+
+      // 只改 b.ts（a.ts 缓存命中）：仍须基于全量文件图检出环
+      await writeFile(path.join(dir, 'b.ts'), cyclicB)
+      const r2 = await runPipeline(['.'], { cwd: dir })
+      const cycles2 =
+        r2.report?.diagnostics.filter(
+          (d) => d.ruleId === 'lintsight-engine/no-import-cycle'
+        ) ?? []
+      expect(cycles2).toHaveLength(2)
+      expect(cycles2.map((d) => d.file).sort()).toEqual(['a.ts', 'b.ts'])
+
+      // 改回无环（a.ts 仍缓存命中）：旧环诊断不得残留
+      await writeFile(path.join(dir, 'b.ts'), cleanB)
+      const r3 = await runPipeline(['.'], { cwd: dir })
+      expect(
+        r3.report?.diagnostics.filter(
+          (d) => d.ruleId === 'lintsight-engine/no-import-cycle'
+        )
+      ).toHaveLength(0)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   test('importCycles: a↔b 循环 → 每文件 1 条；菱形依赖不报；开关关闭零报告', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-cycles-'))
     try {

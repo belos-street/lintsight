@@ -11,11 +11,13 @@
  */
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parseJsonc } from '@lintsight/config-bridge'
 import type { ArchConfig } from '@lintsight/config-bridge'
 import type { PathEvent } from '@lintsight/diagnostic'
 import { registry } from '@lintsight/diagnostic/registry'
 import type { Logger } from '@lintsight/shared'
+import { DEFAULT_PROCESS_TIMEOUT_MS, killProcessTree } from './oxlint-bridge'
 
 /** tsconfig paths 映射（FR-304 别名兜底）：pattern/targets 均为相对 root 的 POSIX 路径，
  * 保留 `*` 通配；`dir` = 拥有该 tsconfig 的目录（"" = 根），引擎按 importer 的
@@ -39,16 +41,9 @@ const TS_DISCOVERY_SKIP = new Set([
   '.nuxt'
 ])
 
-/** 读扫描树内全部 tsconfig.json（JSONC）→ paths + baseUrl 归一化为相对 root
- * 的映射表（FR-304① 嵌套 tsconfig / per-package paths）。
- * 发现范围 = roots（扫描根，目录递归）+ cwd 根 tsconfig——别名只对扫描文件生效，
- * 不做全仓 IO（bench 回归教训：全 cwd 递归在大仓会吃掉两位数 ms）。
- * fail-open：无 tsconfig / 全部无 paths / 解析失败 → null（引擎侧维持裸说明符
- * 跳过语义）。v0 边界：不解析 `extends`（引用链上的 paths 不继承）。 */
-export async function resolveTsPaths(
-  cwd: string,
-  roots: string[] = []
-): Promise<TsPathMapping[] | null> {
+/** tsconfig.json 发现（resolveTsPaths / typeAwareEnvFingerprint 共用）：
+ * 范围 = roots（扫描根，目录递归）+ cwd 根 tsconfig；发现上限 500 文件 / 深度 32。 */
+function collectTsconfigFiles(cwd: string, roots: string[]): string[] {
   const files: string[] = [path.join(cwd, 'tsconfig.json')]
   const walkRoots = roots.length > 0 ? roots : []
   const walk = (dir: string, depth: number): void => {
@@ -80,6 +75,66 @@ export async function resolveTsPaths(
     if (st.isDirectory()) walk(abs, 0)
     // 文件输入不递归（适用 tsconfig = cwd 根，已含）
   }
+  return files
+}
+
+async function sha256Text(text: string): Promise<string> {
+  return new Bun.CryptoHasher('sha256').update(text).digest('hex')
+}
+
+/** type-aware 缓存环境指纹（R1）：typeAware 诊断来自 oxlint/tsgolint，受 tsconfig
+ * 编译器选项与 tsgolint 版本影响——变化必须击穿 M1 缓存。
+ * fail-open：读取失败的 tsconfig / 缺失 tsgolint 记固定占位，不抛错。 */
+export async function typeAwareEnvFingerprint(
+  cwd: string,
+  roots: string[] = []
+): Promise<string> {
+  const files = collectTsconfigFiles(cwd, roots)
+  const tsconfigs = await Promise.all(
+    [...new Set(files)].sort().map(async (f) => {
+      let content: string
+      try {
+        content = await Bun.file(f).text()
+      } catch {
+        content = 'missing'
+      }
+      return `${path.relative(cwd, f).split(path.sep).join('/')}:${await sha256Text(content)}`
+    })
+  )
+  const tsgolintCandidates = [
+    path.join(cwd, 'node_modules/oxlint-tsgolint/package.json'),
+    fileURLToPath(
+      new URL(
+        '../../../node_modules/oxlint-tsgolint/package.json',
+        import.meta.url
+      )
+    )
+  ]
+  const tsgolint = await Promise.all(
+    tsgolintCandidates.map(async (f) => {
+      try {
+        return await sha256Text(await Bun.file(f).text())
+      } catch {
+        return 'missing'
+      }
+    })
+  )
+  return sha256Text(
+    `tsconfig:${tsconfigs.join('|')}|tsgolint:${tsgolint.join('|')}`
+  )
+}
+
+/** 读扫描树内全部 tsconfig.json（JSONC）→ paths + baseUrl 归一化为相对 root
+ * 的映射表（FR-304① 嵌套 tsconfig / per-package paths）。
+ * 发现范围 = roots（扫描根，目录递归）+ cwd 根 tsconfig——别名只对扫描文件生效，
+ * 不做全仓 IO（bench 回归教训：全 cwd 递归在大仓会吃掉两位数 ms）。
+ * fail-open：无 tsconfig / 全部无 paths / 解析失败 → null（引擎侧维持裸说明符
+ * 跳过语义）。v0 边界：不解析 `extends`（引用链上的 paths 不继承）。 */
+export async function resolveTsPaths(
+  cwd: string,
+  roots: string[] = []
+): Promise<TsPathMapping[] | null> {
+  const files = collectTsconfigFiles(cwd, roots)
 
   type TsConfigRaw = {
     compilerOptions?: { baseUrl?: string; paths?: Record<string, unknown> }
@@ -174,14 +229,105 @@ export function missingEngineRules(reported: readonly string[]): string[] {
 export function resolveEngineBin(cwd: string = process.cwd()): string | null {
   if (process.env.OXLINT_ENGINE_BIN) return process.env.OXLINT_ENGINE_BIN
   const candidates = [
-    `${cwd}/node_modules/.bin/lintsight-engine`,
-    new URL(
-      '../../../crates/lintsight-engine/target/release/lintsight-engine',
-      import.meta.url
-    ).pathname
+    path.join(cwd, 'node_modules/.bin/lintsight-engine'),
+    fileURLToPath(
+      new URL(
+        '../../../crates/lintsight-engine/target/release/lintsight-engine',
+        import.meta.url
+      )
+    )
   ]
   for (const c of candidates) {
     if (existsSync(c)) return c
+  }
+  return null
+}
+
+/** —— R3 协议结构校验：畸形记录一律降级，不得透传给下游报告/SARIF —— */
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v)
+}
+
+function isValidSpan(v: unknown): v is EngineDiagnostic['span'] {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false
+  const s = v as Record<string, unknown>
+  return (
+    isFiniteNumber(s.offset) &&
+    isFiniteNumber(s.length) &&
+    isFiniteNumber(s.line) &&
+    isFiniteNumber(s.column)
+  )
+}
+
+function isValidPathEvent(v: unknown): v is PathEvent {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false
+  const e = v as Record<string, unknown>
+  return (
+    (e.kind === 'source' ||
+      e.kind === 'propagation' ||
+      e.kind === 'sanitizer' ||
+      e.kind === 'sink') &&
+    typeof e.node === 'string' &&
+    isFiniteNumber(e.offset) &&
+    isFiniteNumber(e.line) &&
+    isFiniteNumber(e.column)
+  )
+}
+
+type ParsedEngineRecord =
+  | { kind: 'summary'; version?: string; rules: string[] }
+  | { kind: 'diagnostic'; value: EngineDiagnostic }
+
+function parseEngineRecord(obj: unknown): ParsedEngineRecord | null {
+  if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return null
+  const rec = obj as Record<string, unknown>
+  if (rec.type === 'summary') {
+    if (rec.version !== undefined && typeof rec.version !== 'string')
+      return null
+    if (
+      !Array.isArray(rec.rules) ||
+      rec.rules.some((r) => typeof r !== 'string')
+    ) {
+      return null
+    }
+    return {
+      kind: 'summary',
+      ...(typeof rec.version === 'string' ? { version: rec.version } : {}),
+      rules: rec.rules as string[]
+    }
+  }
+  if (rec.type === 'diagnostic') {
+    if (
+      typeof rec.ruleId !== 'string' ||
+      rec.ruleId.length === 0 ||
+      (rec.severity !== 'error' && rec.severity !== 'warning') ||
+      typeof rec.message !== 'string' ||
+      typeof rec.file !== 'string' ||
+      !isValidSpan(rec.span)
+    ) {
+      return null
+    }
+    let pathEvents: PathEvent[] | undefined
+    if (rec.pathEvents !== undefined) {
+      if (
+        !Array.isArray(rec.pathEvents) ||
+        !rec.pathEvents.every(isValidPathEvent)
+      ) {
+        return null
+      }
+      pathEvents = rec.pathEvents as PathEvent[]
+    }
+    return {
+      kind: 'diagnostic',
+      value: {
+        ruleId: rec.ruleId,
+        severity: rec.severity,
+        message: rec.message,
+        file: rec.file,
+        span: rec.span,
+        ...(pathEvents && pathEvents.length > 0 ? { pathEvents } : {})
+      }
+    }
   }
   return null
 }
@@ -194,6 +340,8 @@ export async function runEngine(
     tsPaths?: TsPathMapping[] | null
     /** 规则面对账告警出口；缺省不对账（纯调用方语义） */
     logger?: Logger
+    /** 子进程超时（R3）；超时 kill → 降级纯 M1 */
+    timeoutMs?: number
   } = {}
 ): Promise<EngineRunResult> {
   const cwd = opts.cwd ?? process.cwd()
@@ -201,68 +349,77 @@ export async function runEngine(
   if (!bin || files.length === 0) {
     return { diagnostics: null, degraded: false }
   }
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_PROCESS_TIMEOUT_MS
 
   try {
     const proc = Bun.spawn([bin, '--root', cwd], {
       cwd,
       stdin: 'pipe',
       stdout: 'pipe',
-      stderr: 'pipe'
+      stderr: 'pipe',
+      detached: true
     })
-    // arch（T2.4）/ tsPaths（FR-304 别名兜底）随 stdin 下发；缺省时引擎侧规则不注册。
-    // void：write/end 在部分 bun-types 版本返回 Promise——no-floating-promises
-    // 要求显式标注「有意不等待」（type-aware 试点首获，M1 语法层盲区）
-    void proc.stdin.write(
-      JSON.stringify({
-        files,
-        arch: opts.arch ?? null,
-        tsPaths: opts.tsPaths ?? null
-      })
-    )
-    void proc.stdin.end()
-    // stderr 流必须消费（防子进程阻塞），内容不进结果（降级细节由调用方按需取 stderr）
-    const [stdout] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text().catch(() => '')
-    ])
-    const exitCode = await proc.exited
-    if (exitCode !== 0) {
-      return { diagnostics: null, degraded: true }
-    }
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      killProcessTree(proc)
+    }, timeoutMs)
+    try {
+      // arch（T2.4）/ tsPaths（FR-304 别名兜底）随 stdin 下发；缺省时引擎侧规则不注册。
+      // void：write/end 在部分 bun-types 版本返回 Promise——no-floating-promises
+      // 要求显式标注「有意不等待」（type-aware 试点首获，M1 语法层盲区）
+      void proc.stdin.write(
+        JSON.stringify({
+          files,
+          arch: opts.arch ?? null,
+          tsPaths: opts.tsPaths ?? null
+        })
+      )
+      void proc.stdin.end()
+      // stderr 流必须消费（防子进程阻塞），内容不进结果
+      const [stdout] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text().catch(() => '')
+      ])
+      const exitCode = await proc.exited
+      if (timedOut || exitCode !== 0) {
+        return { diagnostics: null, degraded: true }
+      }
 
-    const diagnostics: EngineDiagnostic[] = []
-    let summary: { version?: string; rules: string[] } | null = null
-    for (const line of stdout.split('\n')) {
-      if (!line.trim()) continue
-      let obj: unknown
-      try {
-        obj = JSON.parse(line)
-      } catch {
-        return { diagnostics: null, degraded: true } // 协议损坏 → 降级
+      const diagnostics: EngineDiagnostic[] = []
+      let summary: { version?: string; rules: string[] } | null = null
+      for (const line of stdout.split('\n')) {
+        if (!line.trim()) continue
+        let obj: unknown
+        try {
+          obj = JSON.parse(line)
+        } catch {
+          return { diagnostics: null, degraded: true } // 协议损坏 → 降级
+        }
+        const parsed = parseEngineRecord(obj)
+        if (!parsed) return { diagnostics: null, degraded: true }
+        if (parsed.kind === 'summary') {
+          summary = { version: parsed.version, rules: parsed.rules }
+          continue
+        }
+        diagnostics.push(parsed.value)
       }
-      const rec = obj as { type?: string; ruleId?: string } & Partial<{
-        version: string
-        rules: string[]
-      }>
-      if (rec.type === 'summary') {
-        summary = { version: rec.version, rules: rec.rules ?? [] }
-        continue
+      if (!summary) return { diagnostics: null, degraded: true }
+      // 规则面对账（M3 review 发现 ②）：常驻面缺席 = 陈旧引擎产物信号（静默丢规则）
+      if (opts.logger) {
+        const missing = missingEngineRules(summary.rules)
+        if (missing.length > 0) {
+          opts.logger.warn(
+            `engine: 规则面缺失 ${missing.join(', ')}${
+              summary.version ? `（引擎 v${summary.version}）` : ''
+            }——疑似陈旧产物，请 cargo build --release 重建 lintsight-engine`
+          )
+        }
       }
-      if (rec.type !== 'diagnostic' || !rec.ruleId) continue
-      diagnostics.push(obj as EngineDiagnostic)
+      return { diagnostics, degraded: false }
+    } finally {
+      clearTimeout(timer)
     }
-    // 规则面对账（M3 review 发现 ②）：常驻面缺席 = 陈旧引擎产物信号（静默丢规则）
-    if (summary && opts.logger) {
-      const missing = missingEngineRules(summary.rules)
-      if (missing.length > 0) {
-        opts.logger.warn(
-          `engine: 规则面缺失 ${missing.join(', ')}${
-            summary.version ? `（引擎 v${summary.version}）` : ''
-          }——疑似陈旧产物，请 cargo build --release 重建 lintsight-engine`
-        )
-      }
-    }
-    return { diagnostics, degraded: false }
   } catch {
     return { diagnostics: null, degraded: true }
   }

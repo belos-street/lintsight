@@ -42,7 +42,11 @@ import {
   writeCacheEntry,
   type CacheContext
 } from './cache'
-import { resolveEngineBin, resolveTsPaths, runEngine } from './engine-bridge'
+import {
+  resolveTsPaths,
+  runEngine,
+  typeAwareEnvFingerprint
+} from './engine-bridge'
 
 export const CACHE_DIR_NAME = '.lintsight-cache'
 const SCAN_EXTS = new Set([
@@ -167,17 +171,36 @@ async function collectFiles(
   return { files: groups.flat().sort(), ignored: ignoredCount }
 }
 
+export interface PipelineOptions {
+  cwd?: string
+  config?: string
+  logLevel?: 'debug' | 'info' | 'warn' | 'error'
+  /** --fix：oxlint safe fix 就地改写虚拟文件后，差量行回写原 .vue（T1.15）；禁用缓存 */
+  fix?: boolean
+  /** 内容哈希缓存（T1.16），默认开启；--no-cache 关闭 */
+  cache?: boolean
+}
+
+/** 运行错误统一出口（M1-DR3）：任何未预期异常（IO/权限/虚拟化/写盘）都必须收敛为
+ * exit 2，不得逃逸成未捕获异常（进程 exit 1 会与「发现 error 诊断」撞语义）。 */
 export async function runPipeline(
   inputs: string[],
-  opts: {
-    cwd?: string
-    config?: string
-    logLevel?: 'debug' | 'info' | 'warn' | 'error'
-    /** --fix：oxlint safe fix 就地改写虚拟文件后，差量行回写原 .vue（T1.15）；禁用缓存 */
-    fix?: boolean
-    /** 内容哈希缓存（T1.16），默认开启；--no-cache 关闭 */
-    cache?: boolean
-  } = {}
+  opts: PipelineOptions = {}
+): Promise<PipelineResult> {
+  try {
+    return await runPipelineInner(inputs, opts)
+  } catch (e) {
+    return {
+      exitCode: 2,
+      report: null,
+      error: e instanceof Error ? e.message : String(e)
+    }
+  }
+}
+
+async function runPipelineInner(
+  inputs: string[],
+  opts: PipelineOptions
 ): Promise<PipelineResult> {
   const cwd = opts.cwd ?? process.cwd()
   const logger: Logger = createLogger(opts.logLevel ?? 'error')
@@ -281,6 +304,10 @@ export async function runPipeline(
     }))
   ]
 
+  // FR-304：tsconfig paths 归一化表（引擎别名兜底；fail-open）。引擎每轮全量重算，
+  // 故在缓存初始化前解析一次即可（type-aware 环境指纹也复用同一批 tsconfig 发现）。
+  const tsPaths = await resolveTsPaths(cwd, inputs)
+
   let cacheCtx: CacheContext = {
     enabled: false,
     dir: path.join(cacheDir, 'cache'),
@@ -289,11 +316,14 @@ export async function runPipeline(
     plugin: ''
   }
   if ((opts.cache ?? true) && !opts.fix) {
+    const typeAwareFp = typeAware
+      ? await typeAwareEnvFingerprint(cwd, inputs)
+      : 'off'
     cacheCtx = await initCache({
       cwd,
       oxlintrcPath,
       lintsightVersion: pkg.version,
-      engineBin: resolveEngineBin(cwd)
+      typeAwareFingerprint: typeAwareFp
     })
   }
 
@@ -345,7 +375,8 @@ export async function runPipeline(
   }
 
   try {
-    const missMap = new Map(misses.map((m) => [m.scanRel, m]))
+    // 所有扫描单元（含缓存命中的文件）：Vue 虚拟路径 → 原始 .vue 的回映射表
+    const unitByScanRel = new Map(units.map((u) => [relOf(u.scanAbs), u]))
     let scannedFiles = 0
     let degraded = false
     if (misses.length > 0) {
@@ -407,37 +438,49 @@ export async function runPipeline(
       }
 
       // 回映射（scanRel → storeRel）→ 统一模型 → 按文件分组（= 缓存条目粒度）
-      // FR-304：tsconfig paths 归一化表随 stdin 下发引擎（arch 别名兜底；fail-open）
-      // 发现范围 = 扫描根 + cwd 根 tsconfig（不做全仓 IO）
-      const tsPaths = await resolveTsPaths(cwd, inputs)
-      const engineResult = await runEngine(
-        misses.map((m) => m.scanRel),
-        {
-          cwd,
-          arch,
-          tsPaths,
-          logger
-        }
-      )
-      if (engineResult.degraded) {
-        logger.warn(
-          'engine: M2 sidecar 降级（启动/协议失败），本轮为纯 M1 扫描'
-        )
-      }
-
       for (const d of normalizeDiagnostics(result.output, cwd)) {
-        const storeRel = missMap.get(d.file)?.storeRel ?? d.file
+        const storeRel = unitByScanRel.get(d.file)?.storeRel ?? d.file
         const diag = toLintsightDiagnostic({ ...d, file: storeRel })
         const group = results.get(storeRel)
         if (group) group.push(diag)
         else results.set(storeRel, [diag])
       }
 
-      // M2 引擎诊断合并（design-m2 §4.3；协议 file = --root 相对路径，missMap 键同口径）
-      if (engineResult.diagnostics) {
-        for (const ed of engineResult.diagnostics) {
-          const storeRel = missMap.get(ed.file)?.storeRel ?? ed.file
-          const diag = toLintsightDiagnostic({
+      // 缓存回写（R1）：只写 oxlint/M1 诊断（含无诊断的干净文件 → 空数组），
+      // 引擎诊断不进缓存；--fix / 无缓存模式 key 为空自然跳过
+      await Promise.all(
+        misses.map((m) =>
+          m.key
+            ? writeCacheEntry(cacheCtx, m.key, results.get(m.storeRel) ?? [])
+            : Promise.resolve()
+        )
+      )
+    }
+
+    // M2 引擎诊断每轮基于全量扫描单元重算（R1）：不缓存 → 降级恢复、全局图规则
+    // 增量完整性与引擎配置/tsconfig/package.json 变更天然一致。
+    const engineResult = await runEngine(
+      units.map((u) => relOf(u.scanAbs)),
+      {
+        cwd,
+        arch,
+        tsPaths,
+        logger
+      }
+    )
+    if (engineResult.degraded) {
+      logger.warn('engine: M2 sidecar 降级（启动/协议失败），本轮为纯 M1 扫描')
+    }
+    degraded = engineResult.degraded
+
+    // 合并 M1（缓存命中 + 本次扫描）与引擎诊断 → 双报消解（M2 §4.4）
+    // → 确定性排序（M1-DR4）
+    const merged = [...results.values()].flat()
+    if (engineResult.diagnostics) {
+      for (const ed of engineResult.diagnostics) {
+        const storeRel = unitByScanRel.get(ed.file)?.storeRel ?? ed.file
+        merged.push(
+          toLintsightDiagnostic({
             ruleId: ed.ruleId,
             severity: ed.severity,
             message: ed.message,
@@ -446,29 +489,10 @@ export async function runPipeline(
             // 契约 v2：taint 证据链透传（SARIF codeFlows/relatedLocations 消费）
             pathEvents: ed.pathEvents
           })
-          const group = results.get(storeRel)
-          if (group) group.push(diag)
-          else results.set(storeRel, [diag])
-        }
+        )
       }
-      degraded = engineResult.degraded
-
-      // 缓存回写：只写本次真实扫描且内容哈希可得的文件
-      await Promise.all(
-        misses.map((m) => {
-          const group = results.get(m.storeRel)
-          return m.key && group
-            ? writeCacheEntry(cacheCtx, m.key, group)
-            : Promise.resolve()
-        })
-      )
     }
-
-    // 合并（缓存命中 + 本次扫描）→ 双报消解（M2 §4.4：数据流版抑制同位置语法级版）
-    // → 确定性排序（M1-DR4）
-    const diagnostics = sortDiagnostics(
-      suppressSuperseded([...results.values()].flat())
-    )
+    const diagnostics = sortDiagnostics(suppressSuperseded(merged))
 
     const summary = { error: 0, warning: 0, info: 0 }
     for (const d of diagnostics) {

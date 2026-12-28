@@ -10,7 +10,7 @@ import {
   readCacheEntry,
   writeCacheEntry
 } from '../src/cache'
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile, readFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -43,6 +43,21 @@ describe('cache: 键敏感性与条目读写', () => {
     expect(k1).toBe(k1Again)
     expect(k1).not.toBe(k2)
     expect(k1).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  test('R1 typeAware 环境指纹进入缓存键：tsconfig/tsgolint 变化 → 新键', async () => {
+    const mk = (fp: string) =>
+      initCache({
+        cwd: PROJECT_ROOT,
+        lintsightVersion: '0.0.0-test',
+        typeAwareFingerprint: fp
+      })
+    const a = await mk('env-a')
+    const b = await mk('env-b')
+    expect(a.engine).toContain('typeAware@env-a')
+    expect(createCacheKey(a, 'same-hash')).not.toBe(
+      createCacheKey(b, 'same-hash')
+    )
   })
 
   test('条目 roundtrip：写后可读；engine 漂移 → 视为 miss；损坏条目 → miss', async () => {
@@ -104,6 +119,32 @@ describe('cache: pipeline 集成（命中/失效/--fix 禁用）', () => {
       const noVar3 =
         r3.report?.diagnostics.filter((d) => d.ruleId === 'eslint/no-var') ?? []
       expect(noVar3.map((d) => d.file)).toEqual(['b.ts'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('R1 干净文件也写缓存（空诊断数组）：二轮不重复扫描', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-cache-clean-'))
+    try {
+      await writeFile(
+        path.join(dir, '.oxlintrc.json'),
+        JSON.stringify({ rules: { 'no-var': 'error' } })
+      )
+      await writeFile(path.join(dir, 'bad.ts'), 'var a = 1\nconsole.log(a)\n')
+      await writeFile(
+        path.join(dir, 'clean.ts'),
+        'const c = 1\nconsole.log(c)\n'
+      )
+      const r1 = await runPipeline(['.'], { cwd: dir })
+      expect(r1.report?.diagnostics.some((d) => d.file === 'bad.ts')).toBe(true)
+
+      // 每个扫描单元（含无诊断的 clean.ts）都必须有缓存条目 → 共 2 条
+      const cacheDir = path.join(dir, '.lintsight-cache', 'cache')
+      expect(await readdir(cacheDir)).toHaveLength(2)
+
+      const r2 = await runPipeline(['.'], { cwd: dir })
+      expect(r2.report?.diagnostics).toEqual(r1.report?.diagnostics)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

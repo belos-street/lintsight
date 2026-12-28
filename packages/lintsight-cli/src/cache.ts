@@ -1,7 +1,11 @@
 /**
- * 内容哈希缓存（T1.16 / requirements §3.4 / §11.2）：
- * 键 = sha256(引擎指纹 | 规则配置指纹 | 规则集指纹 | 文件内容哈希)。
- * M1 收窄：依赖闭包哈希 / tsconfig 哈希是 M2（跨文件规则）才需要的成分。
+ * 内容哈希缓存（T1.16 / requirements §3.4 / §11.2；R1 重构）：
+ * 键 = sha256(工具/契约指纹 | 规则配置指纹 | 规则集指纹 | type-aware 环境指纹 | 文件内容哈希)。
+ *
+ * 边界（R1）：本缓存只承载 oxlint（M1）诊断；Rust 引擎诊断每轮基于全量扫描单元
+ * 重算（过程内成本极低），因此降级恢复、全局图规则（no-import-cycle）增量完整性、
+ * tsconfig/package.json 变更都天然一致，无需进入文件级缓存。typeAware 开启时
+ * tsconfig 内容 + tsgolint 版本进入环境指纹（type-aware 诊断仍来自 oxlint 缓存）。
  *
  * 降级语义（fail-open）：
  *   - oxlint 二进制不可解析（未安装 / OXLINT_BIN 无效）→ 缓存整体禁用，绝不因缓存挡住扫描；
@@ -21,14 +25,15 @@ import { createLogger } from '@lintsight/shared'
 import { resolveOxlintBin } from './oxlint-bridge'
 
 const CACHE_SUBDIR = 'cache'
-const ENTRY_VERSION = 1
+/** v2（R1）：条目只存 oxlint 诊断；v1 条目可能混入引擎诊断，版本升级使其自然失效 */
+const ENTRY_VERSION = 2
 const log = createLogger('debug')
 
 export interface CacheContext {
   enabled: boolean
   /** 条目目录：<cwd>/.lintsight-cache/cache */
   dir: string
-  /** 引擎指纹（lintsight 版本 + oxlint 版本） */
+  /** 工具/契约指纹（lintsight 版本 + oxlint 版本 + type-aware 环境指纹） */
   engine: string
   /** 规则配置指纹：lintsight.config.json + .oxlintrc.json + 生成 oxlintrc 内容 */
   config: string
@@ -41,8 +46,8 @@ export interface InitCacheOptions {
   /** 生成的 .oxlintrc 绝对路径；undefined = 无显式配置（回落 oxlint 自动发现） */
   oxlintrcPath?: string
   lintsightVersion: string
-  /** M2 引擎二进制路径（design-m2 §4.3）；其内容哈希并入引擎指纹——引擎升级必须击穿缓存 */
-  engineBin?: string | null
+  /** type-aware 环境指纹（tsconfig 内容 + tsgolint 版本）；非 typeAware 时恒 'off' */
+  typeAwareFingerprint?: string
 }
 
 async function sha256File(absPath: string): Promise<string | null> {
@@ -134,16 +139,12 @@ export async function initCache(opts: InitCacheOptions): Promise<CacheContext> {
     path.join(opts.cwd, '.oxlintrc.json')
   ])
 
-  // M2 引擎指纹：bin 内容哈希（缺失 = none；fail-open 下引擎诊断本来就为空）
-  const engineBinFp = opts.engineBin
-    ? ((await sha256File(opts.engineBin))?.slice(0, 16) ?? 'none')
-    : 'none'
-
   return {
     enabled: true,
     dir,
-    // contract 盐：诊断模型字段变更（如 v2 的 pathEvents）必须击穿旧缓存条目
-    engine: `lintsight@${opts.lintsightVersion}|oxlint@${version}|engine@${engineBinFp}|contract@${CONTRACT_VERSION}`,
+    // contract 盐：诊断模型字段变更（如 v2 的 pathEvents）必须击穿旧缓存条目；
+    // R1：引擎诊断不缓存，故不含引擎二进制指纹；typeAware 环境变化必须击穿
+    engine: `lintsight@${opts.lintsightVersion}|oxlint@${version}|typeAware@${opts.typeAwareFingerprint ?? 'off'}|contract@${CONTRACT_VERSION}`,
     config,
     plugin
   }

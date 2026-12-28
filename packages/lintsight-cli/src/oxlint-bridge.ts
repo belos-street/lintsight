@@ -3,7 +3,35 @@
  * 归一化 / 指纹等诊断职责在 @lintsight/diagnostic；本模块只负责进程编排。
  */
 import { existsSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { OxlintJsonOutput } from '@lintsight/diagnostic'
+
+/** 子进程默认超时（R3）：防卡死阻塞 CI；调用方可传 timeoutMs 覆盖 */
+export const DEFAULT_PROCESS_TIMEOUT_MS = 120_000
+
+/** 超时强杀进程树（R3）：spawn 用 detached 建独立进程组，POSIX 下 kill(-pid)
+ * 才能连同孙进程（如 shell 脚本里的 sleep）一起清理，避免管道被孙进程续命。 */
+export function killProcessTree(proc: {
+  pid: number
+  kill: (signal?: NodeJS.Signals | number) => void
+}): void {
+  if (process.platform !== 'win32') {
+    try {
+      process.kill(-proc.pid, 'SIGKILL')
+      return
+    } catch (e) {
+      // 进程组不存在（进程已退出）→ 回落直接 kill
+      void e
+    }
+  }
+  try {
+    proc.kill('SIGKILL')
+  } catch (e) {
+    // 进程可能已退出
+    void e
+  }
+}
 
 /**
  * oxlint 可执行文件解析链（M1-DR1，compile 实测定案）：
@@ -14,8 +42,8 @@ import type { OxlintJsonOutput } from '@lintsight/diagnostic'
 export function resolveOxlintBin(cwd: string = process.cwd()): string {
   if (process.env.OXLINT_BIN) return process.env.OXLINT_BIN
   const candidates = [
-    `${cwd}/node_modules/.bin/oxlint`,
-    new URL('../../../node_modules/.bin/oxlint', import.meta.url).pathname
+    path.join(cwd, 'node_modules/.bin/oxlint'),
+    fileURLToPath(new URL('../../../node_modules/.bin/oxlint', import.meta.url))
   ]
   for (const c of candidates) {
     if (existsSync(c)) return c
@@ -40,9 +68,12 @@ export async function runOxlint(
     cwd?: string
     fix?: boolean
     typeAware?: boolean
+    /** 子进程超时（R3），默认 DEFAULT_PROCESS_TIMEOUT_MS */
+    timeoutMs?: number
   } = {}
 ): Promise<OxlintRunResult> {
   const cwd = opts.cwd ?? process.cwd()
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_PROCESS_TIMEOUT_MS
   const args = ['-f', 'json']
   // --fix：safe fix 就地改写文件；JSON 只报未修复项（oxlint 1.83.0 实测，T1.15）
   if (opts.fix) args.push('--fix')
@@ -55,22 +86,40 @@ export async function runOxlint(
   const proc = Bun.spawn([resolveOxlintBin(cwd), ...args], {
     cwd,
     stdout: 'pipe',
-    stderr: 'pipe'
+    stderr: 'pipe',
+    detached: true
   })
-  const [stdout, stderr] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text()
-  ])
-  const exitCode = await proc.exited
-
-  let output: OxlintJsonOutput | null = null
-  if (stdout.trim().startsWith('{')) {
-    try {
-      output = JSON.parse(stdout) as OxlintJsonOutput
-    } catch {
-      output = null
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    killProcessTree(proc)
+  }, timeoutMs)
+  try {
+    const [stdout, stderr] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text()
+    ])
+    const exitCode = await proc.exited
+    if (timedOut) {
+      return {
+        ok: false,
+        exitCode,
+        stderr: `oxlint timed out after ${timeoutMs}ms\n${stderr}`,
+        output: null
+      }
     }
-  }
 
-  return { ok: exitCode === 0 || exitCode === 1, exitCode, stderr, output }
+    let output: OxlintJsonOutput | null = null
+    if (stdout.trim().startsWith('{')) {
+      try {
+        output = JSON.parse(stdout) as OxlintJsonOutput
+      } catch {
+        output = null
+      }
+    }
+
+    return { ok: exitCode === 0 || exitCode === 1, exitCode, stderr, output }
+  } finally {
+    clearTimeout(timer)
+  }
 }

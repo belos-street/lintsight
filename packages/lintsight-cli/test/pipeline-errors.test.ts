@@ -3,8 +3,9 @@
  * 临时文件放系统 tmpdir——.lintsight-cache 会被 pipeline 启动时清空，不能用。
  */
 import { afterAll, describe, expect, test } from 'bun:test'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { runPipeline } from '../src/pipeline'
 
 const PROJECT_ROOT = new URL('../../../', import.meta.url).pathname
@@ -51,6 +52,22 @@ describe('exit code 2 契约（运行错误）', () => {
     } finally {
       if (saved === undefined) delete process.env.OXLINT_BIN
       else process.env.OXLINT_BIN = saved
+    }
+  })
+
+  test('R2 不可读 .vue → 运行错误收敛为 exit 2（异常不得逃逸成 exit 1）', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-bad-vue-'))
+    const vue = path.join(dir, 'bad.vue')
+    try {
+      await writeFile(vue, '<script setup lang="ts">\nconst a = 1\n</script>\n')
+      await chmod(vue, 0o000)
+      const r = await runPipeline(['.'], { cwd: dir, cache: false })
+      expect(r.exitCode).toBe(2)
+      expect(r.report).toBeNull()
+      expect(r.error).toBeDefined()
+    } finally {
+      await chmod(vue, 0o644).catch(() => {})
+      await rm(dir, { recursive: true, force: true })
     }
   })
 

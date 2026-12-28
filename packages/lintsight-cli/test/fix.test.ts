@@ -50,9 +50,9 @@ describe('S5 T1.15: safe fix 逆映射回写（.vue 收敛）', () => {
       expect(r2.exitCode).toBe(0)
       expect(r2.report?.diagnostics ?? []).toHaveLength(0)
 
-      // 临时文件零残留（finally 清理只删本次创建的）
+      // 临时文件零残留（finally 清理只删本次创建的；排除 .lintsight-cache 目录）
       const leftovers = (await readdir(dir)).filter((f) =>
-        f.includes('lintsight-')
+        /\.lintsight-\d+/.test(f)
       )
       expect(leftovers).toHaveLength(0)
     } finally {

@@ -75,9 +75,16 @@ if (result.report) {
   })
   const output = readOption('--output')
   if (output) {
-    // 报告落盘（平台对接 / IDE 浏览）；stdout 行为不变
-    await Bun.write(path.resolve(output), formatted)
-    logger.info(`report written: ${path.resolve(output)}`)
+    // 报告落盘（平台对接 / IDE 浏览）；写盘失败属运行错误 → exit 2（不逃逸成 exit 1）
+    try {
+      await Bun.write(path.resolve(output), formatted)
+      logger.info(`report written: ${path.resolve(output)}`)
+    } catch (e) {
+      logger.error(
+        `report write failed: ${path.resolve(output)}: ${e instanceof Error ? e.message : String(e)}`
+      )
+      process.exit(2)
+    }
   }
   console.log(formatted)
 }
