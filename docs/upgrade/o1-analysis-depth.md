@@ -1,0 +1,107 @@
+# O1 · 分析深度（绑定感知 → 过程内增强 → 跨过程/跨文件 taint）
+
+> 优先级：P1（战略主线，拆成 O1a/O1b/O1c 独立里程碑） · 预估：25~45 人日 · 依赖：O4（跨文件证据链/指纹）、O5
+> 现状基线：`crates/lintsight-engine/src/{taint,rules,context,arch,graph,main}.rs`
+
+## 1. 现状与问题
+
+| 能力 | 当前实现 | 主要边界 |
+| --- | --- | --- |
+| source/sink 识别 | `TaintTables` 以 `(obj, func)` 名字表匹配（`rules.rs`），`taint.rs::member_name` 取链末两段 | 未做 import/绑定解析；自定义同名 `exec`/`axios` 可能误报；命名导入别名（`import { join } from 'path'` 以外形态）、CJS require 绑定不完整 |
+| member source | `("req","query")` 等相邻段对 + `REQUEST_SCOPE_NAMES` 解构回退 | 任意 `foo.req.query` 同模式命中；无请求对象来源/作用域判定 |
+| 污点传播 | CFG 块前向 worklist + `SymbolId` 污染集；tuple 拼接/模板串/解构/for-of/回调迭代/索引/options 对象 | 无字段级（`obj.a` vs `obj.b`）区分；回调重放按 span 全量扫节点（性能热点）；无函数返回值/局部函数摘要 |
+| 过程间/跨文件 | 无；引擎只对单个文件独立 `analyze_file` | 无调用图；`PathEvent` 协议当前无 `file` 字段（`crates/lintsight-engine/src/protocol.rs`） |
+| 规则面 | 5 条 taint 规则 + `no-eval` + 3 条治理规则 | 无字段敏感/跨文件后，真实应用的「A 文件 source → B 文件 sink」类缺陷漏报 |
+
+## 2. 总目标
+
+- **O1a**：source/sink 解析从「名字匹配」升级为「导入绑定感知 + 作用域感知」，显著降低误报并补齐命名别名误报/漏报。
+- **O1b**：过程内精度增强（字段敏感、框架/sanitizer 模型、局部函数摘要/返回传播），形成可重复的 FP/Recall 度量。
+- **O1c**：构建词法+符号级调用图，支持跨过程/跨文件 taint 与完整证据链；产出 `design-m4` 与 spike 报告后再实现。
+
+## 3. O1a：绑定感知解析（先做，预估 5~10 人日）
+
+**目标**：每个表达式/调用点先解析到真实绑定（本地符号 → import 声明 → 模块/导出名），再判 source/sink/sanitizer；只有无法解析时按显式配置回退到名字匹配（并记录低置信标记）。
+
+**工作项**
+- [ ] `crates/lintsight-engine/src/context.rs` 增加绑定查询助手：
+  - `ImportBinding { local: SymbolId, module: String, imported: ImportedName }`（named / default / namespace / type-only）
+  - 支持 ESM `import`、`export { x } from`、`require('x')` 字面量 + 解构，`node:` 前缀归一保留。
+  - 复用 `arch::resolve_target` 相对路径与 tsconfig paths 解析做模块归一规范化（`./fs`、`node:fs`、`fs` 区分本地文件与内置模块）。
+- [ ] `taint.rs` 新增 `resolve_call_target(expr) -> Option<ResolvedTarget>`：
+  - `fs.readFileSync` 要求 `fs` 绑定到 `node:fs`/`fs`（或解构 `import { readFileSync } from 'node:fs'` 绑定）；
+  - `cp.exec`/裸 `exec` 要求绑定到 `node:child_process`；
+  - `axios.*`/`fetch`/`http.*` 同样按绑定判断；`fetch` 允许未导入的全局内置（需可配置白名单）。
+  - member source：`req.query` 需要 `req` 是**当前文件可识别的请求参数/解构名**（或显式框架配置），排除任意对象上的 `foo.req.query`；`request`/`ctx` 同样处理。
+- [ ] 解析失败策略：默认不报（漏报优于误报）还是 fallback 名字匹配需在实现前做一次语料对比实验，记录到 `docs/spikes/binding-aware-v0.1.md`；建议：
+  - 有明确 import 声明但绑定不匹配 → 不报；
+  - 无任何 import/require 且确实是全局 API（`fetch`/`eval`）→ 允许；
+  - 其余未解析名字 → 走 `confidence=low` 开关（默认关闭或仅提示）。
+- [ ] 规则表改造：`TaintTables` 的函数表从 `("fs","readFileSync")` 扩展为 `ResolvedTarget::ModuleCall { module, export }` / `ResolvedTarget::Global`；保留现有表形状兼容测试，避免一次性重写。
+- [ ] 测试与回归：
+  - Rust 单测（`rules.rs`/`taint.rs`）：自定义 `function exec(x){}` 不命中；`import { exec as run } from 'node:child_process'; run(req.query.cmd)` 命中；`import * as fsx from 'node:fs'` 命中；`const { readFileSync: rf } = require('fs')` 命中；动态 `const fs = getFs(); fs.readFileSync(tainted)` 默认不命中（记录边界）。
+  - 语料回归：`bun run corpus:check` 漂移逐条归因；`bun run corpus:recall` 不漏 juice-shop 已有召回。
+- **验收标准**：所有既有 cargo 测试通过；新增 ≥12 个绑定用例；juice-shop recalled 不下降（≥17）；corpus FP 不上升；README/规则 `falsePositives` 边界更新。
+
+## 4. O1b：过程内增强（预估 8~15 人日）
+
+**目标**：把过程内 taint 从「变量级」推到「字段/路径级 + 常用框架模型」，并评估 type-aware taint 可用性。
+
+**工作项**
+- [ ] 字段/属性敏感传播（`taint.rs`）：
+  - `BlockState` 污染集从 `SymbolId` 扩展为 `(SymbolId, FieldPath)`（字段链有限深度，如 2~3 层），支持 `req.body.user.name`、`const { user } = req.body`、对象字面量 `{ url: tainted }` 的精确传播。
+  - 保留 options 对象 URL_KEYS 语义为字段敏感的封装；避免把整个 `req.body` 污染传播到无关字段。
+  - 索引访问 `files[i]` 仍按容器污染（动态键默认保守）。
+- [ ] 局部函数/回调摘要：
+  - `function sanitize(x)`/箭头函数在同文件被调用时，基于参数→返回值/副作用建立摘要（仅同文件、一层；递归用不动点截断）。
+  - 替换当前 `replay_callback_body` 的全量节点扫描：为 `FileContext` 建 span→node 索引（按 body range 二分或预分组），解决 O6 的 O(n²) 热点。
+- [ ] 框架/sanitizer 模型扩展（`rules.rs` 表 + `docs/spikes/` 依据）：
+  - 依据 semgrep-rules / CodeQL 语料补表（遵守 rule-authoring skill 的补表纪律：登记期交叠校验、过宽 source 备案不吸收）。
+  - sanitize 例：`path.basename`（已有）、`parseInt`/`Number`/白名单校验器（仅当类型/范围可判定）；框架：Express/Koa/Hono 请求源、`res.redirect` 等。
+- [ ] type-aware taint spike（`docs/spikes/type-aware-taint-v0.1.md`）：
+  - 评估如何在引擎侧消费 tsgolint 类型事实（当前只做 oxlint `--type-aware` 编排，铁律 3 禁止自实现 type-aware 规则）；
+  - 若不满足铁律边界，明确记录为「不自研，走 oxlint type-aware 规则」并关闭该方向。
+- **验收标准**：新增字段敏感/局部函数用例 ≥15 个；`cargo test`、`bun run test` 全绿；corpus 基线漂移逐条说明（允许新增真阳性/去除 FP，不得有未归因漂移）；回调重放基准无回退。
+
+## 5. O1c：调用图 + 跨过程/跨文件 taint（预估 15~30 人日，先设计再实现）
+
+**前置**：先产出 `docs/design/design-m4-v0.1.md` 与 spike（`docs/spikes/interproc-taint-v0.1.md`），评审通过后拆执行级任务。
+
+**设计与协议关键点**
+- [ ] 分析阶段拆分（`crates/lintsight-engine/src/main.rs`）：
+  1. 单文件 parse/semantic 产出函数表、import/export 绑定、调用点（callee 解析到 Symbol/模块）；
+  2. 构建模块依赖图（复用 `graph.rs`，扩展为含符号的调用图）；
+  3. 过程间摘要/不动点传播（函数摘要：参数→返回、参数→sink、source→返回）；
+  4. 按原文件/span 回填诊断。
+  - 并发策略：阶段 1 可 rayon 并行；阶段 3 图计算主线程（或按 SCC 并行）；保持 `collect` 保序与确定性。
+- [ ] 跨文件证据链协议演进：
+  - `PathEvent` 当前只有 `offset/line/column`，跨文件事件需要 `file`（可选字段，相对 root 的 POSIX 路径）；
+  - 方案 A：`PathEvent.file` 可选字段 + 向后兼容（省略 = 同诊断文件），`CONTRACT_VERSION` 升 `3`；方案 B：新增 `crossFilePathEvents`（不推荐，消费面复杂）。
+  - 需评审：SARIF `codeFlows` 的 `physicalLocation.artifactLocation.uri` 按事件文件输出；golden 报告 `report-v3.json`；缓存键/指纹（O4）覆盖跨文件上下文。
+- [ ] 调用图覆盖边界（写进设计与 falsePositives）：
+  - 仅静态可解析调用（字面量 import/require、同文件函数声明/表达式）；动态属性调用、高阶函数、框架路由注册作为保守边界（漏报不误报）；
+  - 递归/互递归用摘要不动点（最大迭代上限 + 结果确定性）；
+  - 上下文敏感度：v0 计划 1-CFA 或 k-limited（设计评审定），记录性能预算。
+- [ ] 新规则与验证：
+  - 先以现有 `no-path-traversal` / `no-command-injection` / `no-ssrf` 跨文件变体做验收；不立即新增规则，先证明召回与误报可控；
+  - 用 corpus 中 `juice-shop` 路由/服务分层样例对照；性能预算：10 万行库保持 <1s 量级目标（以实测为准，新增 bench 场景）。
+- **验收标准**：
+  - `PathEvent` 含 `file` 时 SARIF/JSON 消费面正确，`report-v3.json` 评审通过；
+  - 至少 3 个跨文件真阳性用例 + 3 个跨文件 FP 防护用例；
+  - corpus 漂移归因、`corpus:recall` 不下降、bench 门禁通过；
+  - 若设计评审否决（复杂度/收益不匹配），在 `design-m4` 记录否决理由并关闭 O1c，保留 O1a/O1b。
+
+## 6. 里程碑与出口
+
+| 里程碑 | 交付 | 出口标准 | 预估 |
+| --- | --- | --- | --- |
+| O1-M0 | binding-aware spike + 语料对比 | 方案评审通过、FP/召回基线数字 | 2~3 人日 |
+| O1a | 绑定感知解析 | ≥12 用例；recall 不降；FP 不升 | 5~10 人日 |
+| O1b | 字段敏感 + 局部摘要 + 回调索引优化 | ≥15 用例；bench 无回退；type-aware spike 有结论 | 8~15 人日 |
+| O1c | design-m4 + 跨文件 taint | 上述验收全过或显式否决 | 15~30 人日 |
+
+## 7. 风险
+
+- 绑定感知误杀：模块解析对 tsconfig paths/嵌套包/条件导出不完整时可能漏报 → 保留明确 fallback 增值与 `confidence` 调整通道；用 corpus 逐条复核。
+- 跨文件协议扩展影响 SARIF/golden/平台 → 先做 O4 指纹与 O3 schema，契约变更走评审。
+- 分析复杂度爆炸（调用图上下文敏感）→ 严格限定 v0 边界，按 SCC 摘要截断，性能预算先行。

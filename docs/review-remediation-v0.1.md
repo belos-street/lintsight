@@ -87,9 +87,11 @@
 | O3 | SARIF 合规与实测 | 引入官方 `sarif-2.1.0` JSON Schema 做 CI 校验（当前仅结构断言）；GitHub Code Scanning / GitLab SAST 真实上传实测；URI 编码与规则 `fullDescription` 等元数据补全 |
 | O4 | 指纹稳定性 | 当前指纹含绝对 offset+line+message，上方插行/文案微调即漂移；设计 context/relative-location 指纹并版本化 |
 | O5 | 鲁棒性测试 | 解析器/taint/协议 JSONL 的模糊测试或属性测试；大文件/超深嵌套/异常编码文件回归 |
-| O6 | 性能基准补强 | 真实仓库语料基准纳入常规回归；`--concurrency` 参数；回调重放的 O(n²) 热点评估 |
+| O6 | 性能基准补强 | 真实仓库语料基准纳入常规回归（`--concurrency` 已于 2026-12-29 完成）；回调重放的 O(n²) 热点评估；详见 `docs/upgrade/o6-performance-benchmark.md` |
 | O7 | 扫描面治理 | 原生 `.gitignore` 语义支持（当前靠显式 ignore/默认目录名）；外部目录扫描的路径归一化边界 |
-| O8 | 交付体验 | `lintsight migrate` v0（eslint.config 映射报告）、缓存命中率可观测输出、Windows 真机回归 |
+| O8 | 交付体验 | `lintsight migrate` v0 已完成（2026-12-29）；剩余缓存命中率可观测输出、Windows 真机回归、migrate v1；详见 `docs/upgrade/o8-delivery-ux.md` |
+
+> 各项的详细工作分解、文件落点与验收标准见 [`docs/upgrade/README.md`](upgrade/README.md)。
 
 ## 3. 执行记录（2026-12-28）
 
