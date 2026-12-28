@@ -26,7 +26,7 @@
 ## 特性
 
 - **双引擎，一份报告**：oxlint 内置规则面（865+）+ 自有规则 36 条（JS 轨道 27 + 引擎轨道 9），合并层按指纹去重、按 `supersedes` 消解同位置双报。
-- **污点分析带证据链**：引擎 taint 规则输出 `source → propagation → [sanitizer] → sink` 的 pathEvents 证据链，供平台 AI 研判与人工复核。
+- **污点分析带证据链**：引擎 taint 规则输出 `source → propagation → [sanitizer] → sink` 的 pathEvents 证据链，供消费方（平台/人工）研判与复核。
 - **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；6 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost，5596 文件）作为语料库基线，诊断面漂移即评审信号；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
 - **fail-open**：引擎二进制缺失或崩溃 → 自动降级纯 M1 扫描，绝不阻塞业务流水线。
 - **确定性输出**：诊断按 (file, offset, ruleId) 排序，指纹 = `sha256(ruleId + file + span + message)`，跨运行可 diff、可入库。
@@ -34,6 +34,15 @@
 - **Vue SFC 支持**：虚拟块就地虚拟化（保 import 解析上下文），诊断位置 1:1 回映射；`--fix` 行数不变的 safe fix 差量回写。
 - **type-aware 编排**：`typeAware: true` 追加 oxlint `--type-aware`（tsgolint），伴生依赖缺失自动降级并提示。
 - **性能**：深度引擎实测 1.46M LOC/s（NFR-1 预算 150k LOC/s 的 9 倍余量），万行冷扫 <10s 硬门禁 + 基线回退拦截。
+
+## 范围边界（2026-12-29 确认）
+
+**lintsight 只做静态分析引擎本身与报告输出，不做服务平台功能。**
+
+- **范围内**：JS/TS/Vue 静态分析（oxlint 语法规则 + 自有规则 + Rust 引擎 taint/数据流/架构规则）、统一诊断模型、JSON / text / SARIF 2.1.0 报告输出、CLI 配置与 exit code 契约。
+- **明确不做（非目标）**：SARIF 平台上传/托管、平台 API/长驻服务/worker、基线抑制同步平台、AI 研判平台、Web 控制台、LSP/IDE 插件、账号/权限/存储等平台侧能力。
+- **对外契约**：消费方拿到 JSON 或 SARIF 报告即可自行接入平台；README 中的 GitHub Actions / GitLab YAML 仅是消费示例，不是引擎交付物。
+- **规划口径**：`docs/upgrade/` 中涉及平台上传、平台协议同步等条目仅为参考 backlog，不默认进入引擎排期；引擎侧优先投入分析能力、规则质量、报告契约与性能/鲁棒性。
 
 ## 快速开始
 

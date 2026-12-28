@@ -19,6 +19,33 @@
 - **O1b**：过程内精度增强（字段敏感、框架/sanitizer 模型、局部函数摘要/返回传播），形成可重复的 FP/Recall 度量。
 - **O1c**：构建词法+符号级调用图，支持跨过程/跨文件 taint 与完整证据链；产出 `design-m4` 与 spike 报告后再实现。
 
+## 2.1 引擎 checker 扩展计划（规则面）
+
+**口径**：当前引擎规则 **9 条**（5 条 taint：path-traversal / command-injection / ssrf / prototype-pollution-merge / open-redirect；1 条 syntax：no-eval；3 条治理：arch-boundaries / no-import-cycle / no-deep-import）。数量少是有意分工：oxlint 负责 865+ 语法/风格/正确性规则，JS 轨道补充 27 条 P0 语法安全规则，**Rust 引擎只做「oxlint 静态语法做不了」的 CFG/taint/图/架构规则**，不以规则数量对标 865+。
+
+**checker backlog**（按投入产出与依赖排序；每条新规则继承现有注册表/`falsePositives`/语料门禁）：
+
+| 优先级 | 规则（建议名） | CWE | 依赖能力 | 说明 |
+| --- | --- | --- | --- | --- |
+| P0（O1a 后即可做） | `lintsight-engine/no-sql-injection` | CWE-89 | 绑定感知 + 现有 taint 表 | 请求源 → `db.query`/`pool.query`/`knex.raw`/`sequelize.query` 等（框架表）；与 M1 `no-sql-concat` 语法版互补；是否登记 `supersedes` 需 FP 实测后评审 |
+| P0 | `lintsight-engine/no-code-injection` | CWE-94/95 | 绑定感知 + 现有 taint 表 | 请求源 → `eval`/`Function`/`vm.runIn*Context` 等；把现有 `no-eval` 从语法版补成数据流版 |
+| P0 | `lintsight-engine/no-html-injection` | CWE-79 | 绑定感知 + 现有 taint 表 | 服务端 HTML 输出 sink（`res.send`/`res.write` 等，需框架/响应层模型）与 DOM sink（`innerHTML`/`document.write`）分开评审，避免宽表误报；与 M1 `no-innerhtml-assignment` 互补 |
+| P0 | `lintsight-engine/no-header-injection` | CWE-113 | 绑定感知 + 现有 taint 表 | 请求源 → `res.setHeader`/`res.cookie` 等响应头 sink |
+| P1（O1b 后） | `lintsight-engine/no-nosql-injection` | CWE-943 | 字段敏感 | Mongo 查询对象/`$where` 等需要字段级污点，否则误报高 |
+| P1 | `lintsight-engine/no-template-injection` | CWE-1336 | 字段敏感 + 框架模型 | 请求源 → 模板引擎渲染参数（EJS/Pug/Handlebars 等按需补表） |
+| P1 | `lintsight-engine/no-unsafe-deserialization` | CWE-502 | sanitizer/模型表 | Node 反序列化库与 YAML unsafe load 等；先做危险 API 语法面 + 可控输入数据流面 |
+| P2（O1c 后） | 现有 5 条 taint 规则的跨文件覆盖（`no-path-traversal` 等） | 同现有 | 调用图/跨文件 | 不是新增 ruleId，而是同一规则产出跨文件 `pathEvents`（`PathEvent.file` 协议演进） |
+| P2 | `lintsight-engine/no-dynamic-require`（taint 版） | CWE-94 | 调用图/字段敏感 | 请求源 → `require`/`import()` 动态模块加载；与 M1 `no-non-literal-require` 语法版互补 |
+| P2 | `lintsight-engine/no-regexp-injection` | CWE-1333 | 字段敏感/模型 | 请求源 → `RegExp` 构造（ReDoS/正则注入）；与 M1 `no-unsafe-regex` 语法版互补 |
+
+**每条新规则的门禁**（与 rule-authoring 一致）：
+- 先写规则提案（source/propagator/sanitizer/sink 表 + 误报场景自证 `falsePositives`），再登记 `TaintTables`（交叠校验）；规则 id 入 `registry` + `registry.test.ts` 自动源码校验；
+- Rust 单测 3 bad / 2 good（TDD，位置断言）；TS fixture + `RuleTester` 契约；`corpus:check` 基线漂移逐条归因；必要时补 `corpus:recall` 目标挑战；
+- 评估与 M1 同名/同域规则的双报（互补则共存；数据流版覆盖语法版时登记 `supersedes`）；
+- 成本：在复用现有 `TaintTables` 时约 **1~3 人日/条**；需要新框架/sanitizer/字段敏感能力时 **3~5 人日/条**（先补能力再上规则）。
+
+**推进节奏**：每个分析里程碑（O1a/O1b/O1c）允许附带 1~2 条高价值新规则，但不为凑数量堆规则；质量门禁（FP 预算、语料基线、证据链完整）优先于规则数。
+
 ## 3. O1a：绑定感知解析（先做，预估 5~10 人日）
 
 **目标**：每个表达式/调用点先解析到真实绑定（本地符号 → import 声明 → 模块/导出名），再判 source/sink/sanitizer；只有无法解析时按显式配置回退到名字匹配（并记录低置信标记）。
