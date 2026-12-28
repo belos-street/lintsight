@@ -38,7 +38,8 @@ lintsight/
 │  ├─ requirements/               # 需求与总体技术设计（v0.x 版本化）
 │  ├─ design/                     # 里程碑设计文档（design-m1-v0.1.md）
 │  ├─ spikes/                     # spike/竖切验证报告（可验证证据）
-│  └─ todo.md                     # 当前执行 Todo（滚动更新）
+│  ├─ upgrade/                    # 后续升级路线 O1~O8 详细工作计划
+│  └─ archive/todo.md             # 历史执行 Todo（M1~M3，已归档）
 ├─ corpus/                        # 回归语料库（M0 交付物，暂未建）
 └─ .agents/skills/                # 工程技能（oxc-toolchain / rule-authoring / belos-street）
 ```
@@ -92,4 +93,5 @@ bun run corpus:check        # 语料库基线：全量扫描 + 双报率 0 断�
 | [docs/spikes/oxc-crate-poc.md](docs/spikes/oxc-crate-poc.md) | spike ①：oxc crate 直连 PoC（M2 路线验证，性能/内存/CFG 实测） |
 | [docs/spikes/tsgolint-spike3.md](docs/spikes/tsgolint-spike3.md) | spike ③：tsgolint 类型感知实测（跑通性/兼容坑/no-misused-promises/sourceCode 能力） |
 | [docs/spikes/taint-poc-spike5.md](docs/spikes/taint-poc-spike5.md) | spike ⑤：taint 竖切预演（CFG worklist 传播模型/sanitizer/不动点） |
-| [docs/todo.md](docs/todo.md) | 当前执行 Todo |
+| [docs/upgrade/README.md](docs/upgrade/README.md) | 后续升级路线 O1~O8 详细工作计划（当前活跃规划） |
+| [docs/archive/todo.md](docs/archive/todo.md) | 历史执行 Todo（M1~M3，已归档） |

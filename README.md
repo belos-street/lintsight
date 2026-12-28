@@ -325,7 +325,7 @@ bun run format        # oxfmt
 | [docs/spikes/](docs/spikes/) | 可行性验证与实测报告（竖切 / oxc crate / tsgolint / taint PoC / juice-shop 召回） |
 | [docs/review-remediation-v0.1.md](docs/review-remediation-v0.1.md) | 多维度 Review 修复与优化清单（R1~R6 已落地 + 后续路线） |
 | [docs/upgrade/README.md](docs/upgrade/README.md) | 后续升级路线 O1~O8 详细工作计划（分解/验收/依赖） |
-| [docs/todo.md](docs/todo.md) | 当前执行 Todo |
+| [docs/archive/todo.md](docs/archive/todo.md) | 历史执行 Todo（M1~M3，已归档） |
 
 ## 状态与路线图
 

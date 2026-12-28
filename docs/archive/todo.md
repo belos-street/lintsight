@@ -1,15 +1,17 @@
-# lintsight · M1 执行 Todo（T1.x）
+# lintsight · M1~M3 执行 Todo（归档）
 
-> 依据：[design-m1-v0.1.md](design/design-m1-v0.1.md) §8 里程碑切片 + §9 风险与开放问题
+> **已归档（2026-12-29）**：M1/M2/M3 执行项已全部完成；后续工作请看 [docs/upgrade/README.md](../upgrade/README.md)（O1~O8 详细计划）与 [docs/review-remediation-v0.1.md](../review-remediation-v0.1.md)（Review 修复记录）。
+> 尚未完成的 2 项为外部依赖项（平台对接协议评审、真实平台 SARIF 上传实测），已分别转入 `docs/upgrade/` 的 O2/O3/O4 计划跟踪。
+> 依据：[design-m1-v0.1.md](../design/design-m1-v0.1.md) §8 里程碑切片 + §9 风险与开放问题
 > 分级滚动：执行级（当前在做，任务拆到可验收）→ 域级（下一个切片，任务到模块）→ 占位（远期，一行带过）
-> 前序阶段：最小闭环验证（SV1~SV7）✅ 已完成，报告见 [spikes/vertical-slice-m1.md](spikes/vertical-slice-m1.md)
-> 状态：进行中 · 更新：2026-10-15
+> 前序阶段：最小闭环验证（SV1~SV7）✅ 已完成，报告见 [spikes/vertical-slice-m1.md](../spikes/vertical-slice-m1.md)
+> 归档时更新：2026-12-29（内容更新至 2026-10-17）
 
 ## 门禁任务（不完成对应切片不得开工）✅ 2026-09-16
 
-- [x] T1.0a **rule-sdk 接口 RFC 评审**：[rule-sdk-rfc-v0.1.md](design/rule-sdk-rfc-v0.1.md)——用户评审通过；开放问题 5 拍板 M1 形态 = 裸对象 + 测试期 definePlugin 校验（bundle 方案 M1.5）；M1 冻结面 = create + visitor
-- [x] T1.0b **P0 规则清单定稿**：[p0-rules-proposal-v0.1.md](design/p0-rules-proposal-v0.1.md) v0.1①——用户评审 6 点全部实证成立并吸收（no-then-without-catch 移入映射清单；innerhtml 单 severity；4 处边界注记；sync-io 转正），定稿 26 条
-- [x] T1.0c spike ③ tsgolint 实测 ✅ 2026-10-01：报告见 [spikes/tsgolint-spike3.md](spikes/tsgolint-spike3.md)。结论：type-aware 策略定案直接启用 `--type-aware`——三类存量形态全跑通（现代 tsconfig / 无 tsconfig JS 仓库 / monorepo 未 build）、开销 +23~38%、`no-misused-promises` 显式启用生效（⚠️ `--rules` 三列全空 ≠ 不可用）；TS7 移除选项（downlevelIteration/baseUrl/paths）→ tsconfig-error 诊断不阻断（桥接层须降级，别名兜底 FR-304 必要性实证）；无跨进程缓存；连带落地 T1.13（sourceCode 注释访问实证 → allowComments 选项 + RuleTester per-case options 基建）。**M1 门禁任务全清**
+- [x] T1.0a **rule-sdk 接口 RFC 评审**：[rule-sdk-rfc-v0.1.md](../design/rule-sdk-rfc-v0.1.md)——用户评审通过；开放问题 5 拍板 M1 形态 = 裸对象 + 测试期 definePlugin 校验（bundle 方案 M1.5）；M1 冻结面 = create + visitor
+- [x] T1.0b **P0 规则清单定稿**：[p0-rules-proposal-v0.1.md](../design/p0-rules-proposal-v0.1.md) v0.1①——用户评审 6 点全部实证成立并吸收（no-then-without-catch 移入映射清单；innerhtml 单 severity；4 处边界注记；sync-io 转正），定稿 26 条
+- [x] T1.0c spike ③ tsgolint 实测 ✅ 2026-10-01：报告见 [spikes/tsgolint-spike3.md](../spikes/tsgolint-spike3.md)。结论：type-aware 策略定案直接启用 `--type-aware`——三类存量形态全跑通（现代 tsconfig / 无 tsconfig JS 仓库 / monorepo 未 build）、开销 +23~38%、`no-misused-promises` 显式启用生效（⚠️ `--rules` 三列全空 ≠ 不可用）；TS7 移除选项（downlevelIteration/baseUrl/paths）→ tsconfig-error 诊断不阻断（桥接层须降级，别名兜底 FR-304 必要性实证）；无跨进程缓存；连带落地 T1.13（sourceCode 注释访问实证 → allowComments 选项 + RuleTester per-case options 基建）。**M1 门禁任务全清**
 
 ## S1 竖切正式化（执行级）✅ 2026-09-15
 
@@ -63,12 +65,12 @@
 
 ## M2 深度分析引擎（域级 Todo · 2026-10-01 起草，design-m2 评审后升执行级）
 
-> 依据：[requirements-v0.2.md](requirements/requirements-v0.2.md) §2.4 sidecar 双引擎 + §8.2 修订⑬ M2 内部排序（架构规则先行 → taint 竖切）+ [spikes/oxc-crate-poc.md](spikes/oxc-crate-poc.md)（spike ① 已验证 L1/L2 直连与版本锁定）。域级颗粒度：任务到模块 + 验收锚点；执行级拆解随 design-m2-v0.1 评审后滚动细化。
+> 依据：[requirements-v0.2.md](../requirements/requirements-v0.2.md) §2.4 sidecar 双引擎 + §8.2 修订⑬ M2 内部排序（架构规则先行 → taint 竖切）+ [spikes/oxc-crate-poc.md](../spikes/oxc-crate-poc.md)（spike ① 已验证 L1/L2 直连与版本锁定）。域级颗粒度：任务到模块 + 验收锚点；执行级拆解随 design-m2-v0.1 评审后滚动细化。
 
 ### T2.0 门禁任务（不完成对应切片不得开工）✅ 2026-10-01
 
-- [x] **design-m2-v0.1.md** ✅ 2026-10-01：[design/design-m2-v0.1.md](design/design-m2-v0.1.md)——sidecar 架构 + JSON Lines 诊断协议（含 pathEvents 证据链 v0）+ 桥接解析链（OXLINT_ENGINE_BIN → node_modules → cargo 产物，fail-open 降级）+ 双报消解 supersedes 机制 + M2-DR1~5（协议/传播模型/降级/分发/函数表治理，均含备选与否决理由）。待用户评审
-- [x] spike ⑤ **taint 竖切预演** ✅ 2026-10-01：报告见 [spikes/taint-poc-spike5.md](spikes/taint-poc-spike5.md)；代码 `crates/oxc-poc/src/taint.rs` + `taint-fixture.ts`。三场景全过：参数→join→sink 命中、basename sanitizer 豁免、readdir→for-of→sink 循环回边（28 轮不动点收敛，sink offset 去重）。教训回填 design-m2：source/sink 函数表不得交叠（登记期校验）、for-of 迭代变量必须显式处理、API 修正（BindingPattern 是 enum 无 Kind 包装）
+- [x] **design-m2-v0.1.md** ✅ 2026-10-01：[design/design-m2-v0.1.md](../design/design-m2-v0.1.md)——sidecar 架构 + JSON Lines 诊断协议（含 pathEvents 证据链 v0）+ 桥接解析链（OXLINT_ENGINE_BIN → node_modules → cargo 产物，fail-open 降级）+ 双报消解 supersedes 机制 + M2-DR1~5（协议/传播模型/降级/分发/函数表治理，均含备选与否决理由）。待用户评审
+- [x] spike ⑤ **taint 竖切预演** ✅ 2026-10-01：报告见 [spikes/taint-poc-spike5.md](../spikes/taint-poc-spike5.md)；代码 `crates/oxc-poc/src/taint.rs` + `taint-fixture.ts`。三场景全过：参数→join→sink 命中、basename sanitizer 豁免、readdir→for-of→sink 循环回边（28 轮不动点收敛，sink offset 去重）。教训回填 design-m2：source/sink 函数表不得交叠（登记期校验）、for-of 迭代变量必须显式处理、API 修正（BindingPattern 是 enum 无 Kind 包装）
 - 设计评审通过后 T2.1~T2.6 升执行级开工
 
 ### T2.1 Rust 工程脚手架（执行级锚点：`cargo test` + bun 侧 spawn 联通）✅ 2026-10-01 (fa36df7)
@@ -139,7 +141,7 @@
   - **召回初步命中**：no-ssrf 命中 juice-shop 官方 SSRF 埋洞文件（profileImageUrlUpload.ts#L24）；no-path-traversal 命中 vulnCodeFixes.ts；no-eval ×6 命中 juice-shop（captcha/userProfile）与 nodegoat（contributions ×3）的 eval 埋洞——埋洞对照召回验证的起点，完整对照清单待人工逐挑战核对
   - **连带修复：normalizeRuleId 无 code 诊断细分**——36 条「插件崩溃」实为 **oxc parse error 误归类**（codefixes 故意残缺片段 / ghost .cjs 的 CJS-ESM 混用）；拆分 `internal/parse-error`（扫描对象问题）与 `internal/oxlint-plugin-error`（引擎侧缺陷，message 含 "Error running JS plugin" 标记），插件健壮性兜底语义恢复准确
   - 构成速览：no-hardcoded-credentials 539（ghost/juice-shop test+data 大头）、no-floating-promise 272、no-innerhtml-assignment 70（juice-shop XSS 埋洞）、no-sensitive-storage 17（localStorage 埋洞）
-- [x] **juice-shop 召回对照报告 ✅ 2026-10-02**：[spikes/juice-shop-recall-v0.1.md](spikes/juice-shop-recall-v0.1.md)——111 官方挑战 ↔ 规则命中文件级对照：**7 条诊断确认召回**（SQL 拼接 login/search 路由 + 2 修复挑战片段、SSRF 埋洞路由、弱哈希 insecurity.ts、eval ×2），**零已知漏配**；待复核候选 4 条走反哺通道；challenges.yml 解析可制度化进 corpus-lib 做召回回归
+- [x] **juice-shop 召回对照报告 ✅ 2026-10-02**：[spikes/juice-shop-recall-v0.1.md](../spikes/juice-shop-recall-v0.1.md)——111 官方挑战 ↔ 规则命中文件级对照：**7 条诊断确认召回**（SQL 拼接 login/search 路由 + 2 修复挑战片段、SSRF 埋洞路由、弱哈希 insecurity.ts、eval ×2），**零已知漏配**；待复核候选 4 条走反哺通道；challenges.yml 解析可制度化进 corpus-lib 做召回回归
 
 ### T1.19 补完：Vue 真实项目试用 + 三项目 M2 复扫 ✅ 2026-10-01
 
@@ -214,12 +216,12 @@
 - [x] **引擎 taint `lintsight-engine/no-open-redirect`**（CWE-601，P0 提案正名落地）：member_sources 请求源 + `res.redirect`/`res.location` sink；配套 taint 能力补齐——**TS as/satisfies/!/() 剥离**（`query.to as string` 形态）、**解构请求源回退**（`({ query }: Request)` → `query.to`，REQUEST_SCOPE_NAMES 保守近似）
 - [x] **JS `lintsight/no-unsafe-trust-bypass`**（CWE-79）：`bypassSecurityTrust*` 非字面量实参 = 绕过 Angular XSS 防护（单 severity 口径对齐 no-innerhtml-assignment）；**JS `lintsight/no-serve-index`**（CWE-548）：serveIndex 目录浏览
 - [x] **误报门禁评审**（FR-303 硬门槛）：首扫 open-redirect 误报 1/4=25% 超线——express mvc `res.redirect('/user/' + id)` 字面量前缀锚定拼接无法逃逸为站外 URL → 反哺实现「锚定拼接清洁」表语义（`anchored_concat_clean`，仅 open-redirect 开启），修复后 **0/3=0%**（3 TP：juice-shop 埋洞 / nodegoat 埋洞 / express 测试演示漏洞）。连带诚实记录：REQUEST_SCOPE_NAMES 撞名回退在 ghost 测试文件 +1 条「测试响应体复制」误报（1/45=2.2% < 15% 硬门槛，文档化接受）
-- [x] **召回对照 v0.3**（[spikes/juice-shop-recall-v0.3.md](spikes/juice-shop-recall-v0.3.md)）：recalled 10 → **17**（+redirect×2、+localXss/xssBonus/restfulXss（同组件不同 vuln-line）、+directoryListing/accessLog），pending-human 16 → 9；静态可对照面召回率 **65%**（17/26）。EXTRA_ANCHORS 补 5 挑战锚点（redirect×2 → routes/redirect.ts；XSS×3 → search-result.component.ts，依据官方 vuln-code-snippet vuln-line 标记，照 ssrfChallenge 先例；codefixes 方法体片段结构残缺不可解析是 v0.2 对照的盲区）
+- [x] **召回对照 v0.3**（[spikes/juice-shop-recall-v0.3.md](../spikes/juice-shop-recall-v0.3.md)）：recalled 10 → **17**（+redirect×2、+localXss/xssBonus/restfulXss（同组件不同 vuln-line）、+directoryListing/accessLog），pending-human 16 → 9；静态可对照面召回率 **65%**（17/26）。EXTRA_ANCHORS 补 5 挑战锚点（redirect×2 → routes/redirect.ts；XSS×3 → search-result.component.ts，依据官方 vuln-code-snippet vuln-line 标记，照 ssrfChallenge 先例；codefixes 方法体片段结构残缺不可解析是 v0.2 对照的盲区）
 - [x] 验收：corpus 基线 3408 → 3453（+45 全归因：no-serve-index 32 + trust-bypass 9 + open-redirect 3 + pp 撞名连带 1），golden +8 全为新 fixture 预期诊断零回归，双报率 0，全门禁绿（bun 164+1 golden 重生成 / cargo 51 / bench Δ6.2% 无回退）
 
 ## Review 修复与优化（2026-12-28）
 
-> 清单与验收记录：[review-remediation-v0.1.md](review-remediation-v0.1.md)
+> 清单与验收记录：[review-remediation-v0.1.md](../review-remediation-v0.1.md)
 
 - [x] R1 缓存正确性重构：缓存只存 oxlint（M1）诊断（v2 条目）；引擎诊断每轮全量重算（降级恢复 / 全局图规则增量完整 / tsconfig/package.json 即时生效）；干净文件也写空数组；typeAware 环境指纹（tsconfig + tsgolint）进缓存键
 - [x] R2 错误路径统一 exit 2：pipeline 外层异常收敛 + `--output` 写盘失败 catch（不可读 `.vue` 契约测试）

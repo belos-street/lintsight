@@ -76,7 +76,7 @@
 **修复方案**
 - 注册表测试改为扫描 `crates/lintsight-engine/src/*.rs` 中的 `lintsight-engine/*` 字面量，做源 ↔ 注册表双向自动校验（防手工清单再漂移）。
 - SARIF `relatedLocations` 补 `id`（1-based）；测试断言锁定。
-- README / 文档同步口径与缓存模型；`docs/todo.md` 增加本轮修复记录入口。
+- README / 文档同步口径与缓存模型；`docs/todo.md`（已归档至 `docs/archive/todo.md`）增加本轮修复记录入口。
 
 ## 2. 后续优化项（⏭ 本轮不改，按价值排序）
 
@@ -116,7 +116,7 @@
 - [x] **R6 测试与文档漂移收敛**
   - `registry.test.ts`：引擎规则面改为扫描 `crates/lintsight-engine/src/*.rs` 规则 id 字面量，源 ↔ 注册表双向校验（覆盖 `no-open-redirect`）。
   - `sarif.ts`：`relatedLocations` 补 1-based 唯一 `id`；`sarif.test.ts` 锁定断言。
-  - `README.md` / `docs/todo.md`：M2 规则计数/性能口径、M3 状态、缓存模型说明、文档索引同步。
+  - `README.md` / `docs/todo.md`（归档至 `docs/archive/todo.md`）：M2 规则计数/性能口径、M3 状态、缓存模型说明、文档索引同步。
 - [x] **全量验证**（2026-12-28）：
   - `bun run test`：**179 pass / 0 fail**（20 文件，776 expects）
   - `bun run lint` / `bun run format:check`：通过

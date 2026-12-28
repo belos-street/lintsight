@@ -22,7 +22,7 @@
 ### 阶段 0（已完成，2026-12-28~29）
 
 - R1~R6 Review 修复（见 `docs/review-remediation-v0.1.md`）
-- `todo.md` 可在本地收尾的小项：
+- 历史 `todo.md`（已归档至 `docs/archive/todo.md`）可在本地收尾的小项：
   - 引擎 `--concurrency`（含 Bun pipeline/CLI 透传）
   - `lintsight migrate --from eslint` v0（静态映射报告 + 初版配置）
 
