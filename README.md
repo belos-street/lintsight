@@ -22,7 +22,7 @@
 
 **lintsight 只做静态分析引擎本身与报告输出，不做服务平台功能。**
 
-- **范围内**：JS/TS/Vue 静态分析（oxlint 语法规则 + 自有规则 + Rust 引擎 taint/数据流/架构规则）、统一诊断模型、JSON / text / SARIF 2.1.0 报告输出、CLI 配置与 exit code 契约。
+- **范围内**：JS/TS/JSX/TSX/Vue 静态分析（oxlint 语法规则 + 自有规则 + Rust 引擎 taint/数据流/架构规则）、统一诊断模型、JSON / text / SARIF 2.1.0 报告输出、CLI 配置与 exit code 契约。TSX/JSX 基础扫描与解析已支持，React/JSX 专项规则与测试随 `docs/upgrade/o1-analysis-depth.md` O1b 补齐。
 - **明确不做（非目标）**：SARIF 平台上传/托管、平台 API/长驻服务/worker、基线抑制同步平台、AI 研判平台、Web 控制台、LSP/IDE 插件、账号/权限/存储等平台侧能力。
 - **对外契约**：消费方拿到 JSON 或 SARIF 报告即可自行接入平台；README 中的 GitHub Actions / GitLab YAML 仅是消费示例，不是引擎交付物。
 - **规划口径**：`docs/upgrade/` 中涉及平台上传、平台协议同步等条目仅为参考 backlog，不默认进入引擎排期；引擎侧优先投入分析能力、规则质量、报告契约与性能/鲁棒性。

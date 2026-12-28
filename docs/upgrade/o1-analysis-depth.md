@@ -46,6 +46,27 @@
 
 **推进节奏**：每个分析里程碑（O1a/O1b/O1c）允许附带 1~2 条高价值新规则，但不为凑数量堆规则；质量门禁（FP 预算、语料基线、证据链完整）优先于规则数。
 
+## 2.2 TSX/JSX 支持计划（纳入 O1b，不作为独立大项）
+
+**现状（2026-12-29 核对）**：
+- `packages/lintsight-cli/src/pipeline.ts` 的 `SCAN_EXTS` 已包含 `.tsx` / `.jsx`；
+- `crates/lintsight-engine/src/context.rs` 用 `SourceType::from_path(rel_path)`，oxc parser 按扩展名支持 TSX/JSX（JSX 也支持）；
+- `lintsight-vue-processor` 支持 `<script lang="tsx|jsx">` 虚拟块；图规则扩展名剥离已覆盖 `.tsx/.jsx`；
+- 但仓库 `fixtures/` 目前只有 `.ts` / `.vue`，**没有 TSX/JSX 专项回归用例**；`rules-core` 与引擎规则也没有 JSX/React 专属 sink/检查；`config-bridge` 暂不支持透传 `plugins`（React/JSX 内置插件的规则配置面未打通）；语料库没有 React/JSX 应用样本。
+
+**目标**：把「能被扫描」升级为「有测试契约、有 JSX 语义模型、有对应安全规则」的一等支持；不新增解析器（继续复用 oxc/oxlint，遵守铁律 1/2/3）。
+
+**工作项**
+- [ ] **基础解析/扫描回归**：新增 `fixtures/tsx/`、`fixtures/jsx/` 契约用例（合法 TSX/JSX；注意 `.jsx` 不含 TS 类型注解）；补 CLI pipeline 扫描测试、引擎 `context.rs`/`no-eval` 等 TSX/JSX 解析测试、Vue `lang="tsx"` 虚拟块测试。
+- [ ] **配置面**：`config-bridge` 增加可选 `plugins?: string[]`（校验后透传到 `.oxlintrc.plugins`），允许启用 oxlint 的 `react`/`jsx-a11y` 等插件；若只依赖默认插件则文档化边界。是否写入 `builtinMapping` 默认集需评审（避免破坏现状语料基线）。
+- [ ] **JSX 语义模型**：`taint/eval.rs` 支持 JSX 属性/子表达式传播（如 `dangerouslySetInnerHTML={{ __html: req.query.x }}`、`<a href={req.query.url}>`、JSX expression container）；`taint/resolve.rs` 解析 JSX 组件/属性绑定（React/Preact/Next 常见组件形态按框架表登记）。
+- [ ] **JSX/React 规则补位**（接在 §2.1 checker backlog）：
+  - `lintsight-engine/no-html-injection` 增加 React `dangerouslySetInnerHTML` / DOM `innerHTML` sink 模型（与 M1 语法版互补）；
+  - 评估 oxlint react 插件已端口规则（如 `react/no-danger` 等）优先复用，不自研重复规则（铁律 3 同理：type-aware/生态已有规则不重复造）；
+  - 可选：`href/src` 的 `javascript:` 协议与 `target="_blank"` 安全属性检查，按规则提案与误报门禁决定是否新增。
+- [ ] **测试与语料**：TSX/JSX fixture + RuleTester/引擎单测；增加至少一个 React/JSX 风格小语料样本（不引大依赖）跑 `corpus:check` 归因；在命令验证中特意用 `.jsx` 含 TS 注解的负例锁定「解析错误归类」行为。
+- **验收标准**：CLI 扫描 `.tsx/.jsx` 无解析错误且能命中规则自有诊断；JSX 专项规则/语法路径有测试；`plugins` 配置校验/翻译测试；`bun run test`、`cargo test`、`corpus:check` 全绿；README 支持矩阵更新为「JS/TS/JSX/TSX/Vue SFC（基础支持，React 专项规则随 O1b）」。
+
 ## 3. O1a：绑定感知解析（先做，预估 5~10 人日）
 
 **目标**：每个表达式/调用点先解析到真实绑定（本地符号 → import 声明 → 模块/导出名），再判 source/sink/sanitizer；只有无法解析时按显式配置回退到名字匹配（并记录低置信标记）。
