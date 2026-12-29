@@ -55,6 +55,33 @@ describe('corpus-lib: 双报检测', () => {
     expect(events).toHaveLength(0)
   })
 
+  test('engine 同位置多规则 → 双报事件；engine 与 JS/native 同位置亦计入', () => {
+    const engineDiag = (
+      ruleId: string,
+      owner: 'lintsight-engine' | 'lintsight-js' | 'oxlint-native',
+      offset: number
+    ): LintsightDiagnostic => ({
+      ...diag(ruleId, 'oxlint-native', 'a.ts', offset),
+      owner
+    })
+    const events = detectDoubleReports([
+      engineDiag('lintsight-engine/no-code-injection', 'lintsight-engine', 0),
+      engineDiag('lintsight-engine/no-eval', 'lintsight-engine', 0),
+      engineDiag('lintsight-engine/no-path-traversal', 'lintsight-engine', 10),
+      engineDiag('lintsight/no-non-literal-fs-filename', 'lintsight-js', 10)
+    ])
+    expect(events).toHaveLength(2)
+    expect(events.every((e) => e.file === 'a.ts')).toBeTrue()
+    expect(events[0].rules.map((r) => r.ruleId)).toEqual([
+      'lintsight-engine/no-code-injection',
+      'lintsight-engine/no-eval'
+    ])
+    expect(events[1].rules.map((r) => r.ruleId)).toEqual([
+      'lintsight-engine/no-path-traversal',
+      'lintsight/no-non-literal-fs-filename'
+    ])
+  })
+
   test('双报事件按 file+offset 确定性排序', () => {
     const events = detectDoubleReports([
       diag('lintsight/no-empty-catch', 'lintsight-js', 'b.ts', 5, 1),

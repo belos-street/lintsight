@@ -2,8 +2,9 @@
  * T1.18 语料库基线核心库（纯函数，供 corpus-baseline.ts 与单测复用）。
  *
  * 双报口径（M1，§3.6 双报消解的代理指标）：同一 (file, span.offset, span.length)
- * 同时被 lintsight-js 与 oxlint-native 两个引擎命中 → 双报事件，门禁 = 0。
- * 跨引擎同位置重合而语义不同的情形应趋近于零，出现即人工评审（白名单或修规则）。
+ * 同时被 lintsight-js 与 oxlint-native 命中，或 lintsight-engine 与其它规则/引擎
+ * 同位置重复（含 engine→engine 如 no-code-injection/no-eval 未被消解）→ 双报事件，
+ * 门禁 = 0。跨规则同位置重合而语义不同的情形应趋近于零，出现即人工评审（白名单或修规则）。
  */
 import type { LintsightDiagnostic } from '@lintsight/diagnostic'
 
@@ -43,7 +44,20 @@ export function detectDoubleReports(
   const events: DoubleReportEvent[] = []
   for (const g of groups.values()) {
     const owners = new Set(g.rules.map((r) => r.owner))
-    if (owners.has('lintsight-js') && owners.has('oxlint-native')) {
+    const ruleIds = new Set(g.rules.map((r) => r.ruleId))
+    const engineRuleIds = new Set(
+      g.rules
+        .filter((r) => r.owner === 'lintsight-engine')
+        .map((r) => r.ruleId)
+    )
+    const isDoubleReport =
+      (owners.has('lintsight-js') && owners.has('oxlint-native')) ||
+      engineRuleIds.size >= 2 ||
+      (engineRuleIds.size >= 1 &&
+        (owners.has('lintsight-js') ||
+          owners.has('oxlint-native') ||
+          ruleIds.size > engineRuleIds.size))
+    if (isDoubleReport) {
       events.push({
         file: g.file,
         offset: g.offset,

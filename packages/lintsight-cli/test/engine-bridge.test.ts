@@ -296,6 +296,37 @@ fs.readFileSync(externalFilePath)
   })
 })
 
+describe('engine-bridge: 双报消解 engine→engine（O1b）', () => {
+  test('no-code-injection 同位置抑制 no-eval；其他行 no-eval 保留', async () => {
+    const dir = await mkdtemp(
+      path.join(tmpdir(), 'lintsight-supersede-engine-')
+    )
+    try {
+      await writeFile(
+        path.join(dir, 'eval.ts'),
+        `export function handler(req) {\n  eval(req.body.code)\n}\nfunction raw() {\n  eval('1+1')\n}\n`
+      )
+      const r = await runPipeline(['.'], { cwd: dir, cache: false })
+      expect(r.report).not.toBeNull()
+      const noCode =
+        r.report!.diagnostics.filter(
+          (d) => d.ruleId === 'lintsight-engine/no-code-injection'
+        ) ?? []
+      const noEval =
+        r.report!.diagnostics.filter(
+          (d) => d.ruleId === 'lintsight-engine/no-eval'
+        ) ?? []
+      expect(noCode).toHaveLength(1)
+      expect(noCode[0].span.line).toBe(2)
+      // L2 被 engine→engine supersedes 抑制；L5 无数据流命中 → no-eval 保留
+      expect(noEval).toHaveLength(1)
+      expect(noEval[0].span.line).toBe(5)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('engine-bridge: arch 规则集成（T2.4）', () => {
   test('resolveTsPaths：JSONC tsconfig → best-match 排序映射表；fail-open', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-tspaths-'))

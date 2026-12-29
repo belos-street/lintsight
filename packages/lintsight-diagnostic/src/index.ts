@@ -170,30 +170,32 @@ export function deriveOwner(ruleId: string): Owner {
 // —— 双报消解（M2 T2.5，design-m2 §4.4 归属矩阵） ——
 
 /**
- * 数据流版命中 → 抑制同位置语法级低置信版本。
+ * 数据流版命中 → 抑制同位置低置信/语法版本。
  * 消解对由注册表 supersedes 字段登记（engine 条目）；位置口径 = 同文件同行
  * （配对 ruleId 语义上同一问题，行级比 span 精确匹配鲁棒——JS 规则与引擎对
  * 同一 fs 调用的锚点 span 不同，实测 db.ts 列号相差 4）。
- * 纯函数：返回过滤后的数组（engine 诊断恒保留）。
+ * 支持 engine→JS 与 engine→engine（如 no-code-injection 抑制同位置 no-eval）。
+ * 纯函数：返回过滤后的数组（未被 supersedes 的 engine 诊断保留）。
  */
 export function suppressSuperseded<T extends LintsightDiagnostic>(
   diagnostics: T[]
 ): T[] {
-  // engine 命中位置 → 被抑制的 JS ruleId 集合
-  const engineHits = new Map<string, Set<string>>()
+  // 命中位置 → 被抑制的 ruleId 集合
+  const suppressed = new Map<string, Set<string>>()
   for (const d of diagnostics) {
     const entry = getRegistryEntry(d.ruleId)
     if (entry?.owner !== 'lintsight-engine' || !entry.supersedes?.length)
       continue
     const key = `${d.file}\u0000${d.span.line}`
-    const set = engineHits.get(key) ?? new Set<string>()
-    for (const t of entry.supersedes) set.add(t)
-    engineHits.set(key, set)
+    const set = suppressed.get(key) ?? new Set<string>()
+    for (const t of entry.supersedes) {
+      if (t !== d.ruleId) set.add(t)
+    }
+    suppressed.set(key, set)
   }
-  if (engineHits.size === 0) return diagnostics
+  if (suppressed.size === 0) return diagnostics
   return diagnostics.filter((d) => {
-    if (deriveOwner(d.ruleId) !== 'lintsight-js') return true
-    const set = engineHits.get(`${d.file}\u0000${d.span.line}`)
+    const set = suppressed.get(`${d.file}\u0000${d.span.line}`)
     return !set?.has(d.ruleId)
   })
 }

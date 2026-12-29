@@ -313,6 +313,30 @@ describe('suppressSuperseded（M2 T2.5 双报消解，design-m2 §4.4）', () =>
     ])
   })
 
+  test('engine→engine 消解：no-code-injection 同位置抑制 no-eval；他行保留', () => {
+    const input = [
+      diag('lintsight-engine/no-eval', 'a.ts', 24, 100),
+      diag('lintsight-engine/no-code-injection', 'a.ts', 24, 100),
+      diag('lintsight-engine/no-eval', 'a.ts', 25, 200)
+    ]
+    const out = suppressSuperseded(input)
+    expect(out.map((d) => `${d.ruleId}@${d.span.line}`)).toEqual([
+      'lintsight-engine/no-code-injection@24',
+      'lintsight-engine/no-eval@25'
+    ])
+  })
+
+  test('engine→JS 消解：no-html-injection 抑制同位置 M1 innerHTML 诊断', () => {
+    const input = [
+      diag('lintsight/no-innerhtml-assignment', 'a.ts', 10, 50),
+      diag('lintsight-engine/no-html-injection', 'a.ts', 10, 55)
+    ]
+    const out = suppressSuperseded(input)
+    expect(out.map((d) => d.ruleId)).toEqual([
+      'lintsight-engine/no-html-injection'
+    ])
+  })
+
   test('无 engine 命中 → 原样返回（零开销路径）', () => {
     const input = [diag('lintsight/no-non-literal-fs-filename', 'a.ts', 1, 0)]
     expect(suppressSuperseded(input)).toEqual(input)
