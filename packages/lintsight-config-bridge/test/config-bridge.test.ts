@@ -141,6 +141,27 @@ describe('arch 配置校验（T2.4）', () => {
     const absent = parseConfig('{ "rules": {} }')
     expect(absent.config!.typeAware).toBeUndefined()
   })
+
+  test('O1b plugins 校验：合法 enum 通过 / 非数组 / 未知插件 / 非字符串报错', () => {
+    const ok = parseConfig('{ "plugins": ["react", "jsx-a11y"] }')
+    expect(ok.ok).toBeTrue()
+    expect(ok.config!.plugins).toEqual(['react', 'jsx-a11y'])
+
+    const notArray = parseConfig('{ "plugins": "react" }')
+    expect(notArray.ok).toBeFalse()
+    expect(notArray.errors[0]).toContain('plugins')
+
+    const unknown = parseConfig('{ "plugins": ["react", "not-a-plugin"] }')
+    expect(unknown.ok).toBeFalse()
+    expect(unknown.errors[0]).toContain('plugins[1]')
+    expect(unknown.errors[0]).toContain('not-a-plugin')
+
+    const notString = parseConfig('{ "plugins": [123] }')
+    expect(notString.ok).toBeFalse()
+    expect(notString.errors[0]).toContain('plugins[0]')
+
+    expect(parseConfig('{ "rules": {} }').config!.plugins).toBeUndefined()
+  })
 })
 
 describe('翻译器', () => {
@@ -189,6 +210,21 @@ describe('翻译器', () => {
       rulesPluginPath: '/abs/rules/index.js'
     })
     expect(oxlintrc.jsPlugins).toEqual(['/abs/rules/index.js'])
+  })
+
+  test('O1b plugins 透传到 .oxlintrc.plugins；缺省不写字段', () => {
+    const withPlugins = parseConfig(
+      '{ "plugins": ["react", "jsx-a11y"] }'
+    ).config!
+    const { oxlintrc } = translate(withPlugins, {
+      rulesPluginPath: '/abs/rules/index.js'
+    })
+    expect(oxlintrc.plugins).toEqual(['react', 'jsx-a11y'])
+
+    const { oxlintrc: none } = translate(config, {
+      rulesPluginPath: '/abs/rules/index.js'
+    })
+    expect('plugins' in none).toBeFalse()
   })
 })
 

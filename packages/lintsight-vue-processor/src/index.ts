@@ -65,7 +65,7 @@ function parseRawBlock(source: string, m: RegExpExecArray): RawBlock {
   if (stripped.startsWith('\r\n')) stripped = stripped.slice(2)
   else if (stripped.startsWith('\n')) stripped = stripped.slice(1)
   const hasSameLineOpen = stripped === content && content.length > 0
-  const lang = attrs.match(/lang="?(ts|tsx|js|jsx)"?/)?.[1] ?? 'js'
+  const lang = attrs.match(/lang="?(tsx|jsx|ts|js)"?/)?.[1] ?? 'js'
   return {
     attrs,
     isSetup: /\bsetup\b/.test(attrs),

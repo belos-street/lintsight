@@ -49,7 +49,29 @@ export interface LintsightConfig {
   /** type-aware 编排（FR-305，spike ③）：true = oxlint spawn 追加 --type-aware
    *（tsgolint 伴生依赖缺失时自动降级纯 M1 并提示）。开销 +23~38%，默认关闭 */
   typeAware?: boolean
+  /** O1b：oxlint 内置插件启用集（透传 `.oxlintrc.plugins`，如 ["react","jsx-a11y"]）。
+   * ⚠️ oxlint 语义：设置 plugins 会覆盖默认插件集，需显式列出所需全部插件 */
+  plugins?: string[]
 }
+
+/** oxlint 1.83 内置插件白名单（与 configuration_schema.json LintPluginOptionsSchema 同步） */
+const OXLINT_BUILTIN_PLUGINS = [
+  'eslint',
+  'react',
+  'unicorn',
+  'typescript',
+  'oxc',
+  'import',
+  'jsdoc',
+  'jest',
+  'vitest',
+  'jsx-a11y',
+  'nextjs',
+  'react-perf',
+  'promise',
+  'node',
+  'vue'
+] as const
 
 // —— schema 校验（手写，报友好错误：字段路径 + 期望值） ——
 
@@ -243,6 +265,25 @@ export function validateConfig(raw: unknown): {
       config.typeAware = o.typeAware
     }
   }
+  if (o.plugins !== undefined) {
+    if (!Array.isArray(o.plugins)) {
+      errors.push('plugins: 期望字符串数组（oxlint 内置插件名）')
+    } else {
+      const plugins: string[] = []
+      o.plugins.forEach((p, i) => {
+        if (typeof p !== 'string') {
+          errors.push(`plugins[${i}]: 期望字符串`)
+        } else if (!(OXLINT_BUILTIN_PLUGINS as readonly string[]).includes(p)) {
+          errors.push(
+            `plugins[${i}]: 未知 oxlint 插件 '${p}'（支持：${OXLINT_BUILTIN_PLUGINS.join(', ')}）`
+          )
+        } else {
+          plugins.push(p)
+        }
+      })
+      if (errors.length === 0) config.plugins = plugins
+    }
+  }
   return {
     ok: errors.length === 0,
     errors,
@@ -304,6 +345,7 @@ export interface OxlintrcDoc {
   categories: Record<string, 'allow' | 'error' | 'warn'>
   rules: Record<string, unknown>
   overrides?: { files: string[]; rules?: Record<string, unknown> }[]
+  plugins?: string[]
 }
 
 /** 规则设置：'off' → oxlint 的 'allow'（实测合法值集合为 allow/error/warn） */
@@ -334,7 +376,8 @@ export function translate(
     jsPlugins: [opts.rulesPluginPath],
     categories: { ...builtinMapping.categories },
     rules,
-    ...(overrides.length > 0 ? { overrides } : {})
+    ...(overrides.length > 0 ? { overrides } : {}),
+    ...(config.plugins !== undefined ? { plugins: [...config.plugins] } : {})
   }
   return { oxlintrc, equivalent: equivalenceReport(config) }
 }
