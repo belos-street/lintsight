@@ -1,5 +1,6 @@
 use super::taint::{
-    COMMAND_INJECTION_TABLES, PATH_TRAVERSAL_TABLES, PROTO_POLLUTION_TABLES, SSRF_TABLES,
+    COMMAND_INJECTION_TABLES, NO_CODE_INJECTION_TABLES, NO_HTML_INJECTION_TABLES,
+    PATH_TRAVERSAL_TABLES, PROTO_POLLUTION_TABLES, SSRF_TABLES,
 };
 use super::*;
 
@@ -24,6 +25,27 @@ fn detects_direct_eval_call() {
 fn ignores_member_call_and_clean_code() {
     assert!(hits("foo.eval('1')\n").is_empty());
     assert!(hits("const e = 1\nconsole.log(e)\n").is_empty());
+}
+
+#[test]
+fn no_eval_works_in_tsx_and_jsx() {
+    for (path, src) in [
+        (
+            "a.tsx",
+            "type P = { x: string }\nexport const C = (p: P) => <div>{eval(p.x)}</div>\n",
+        ),
+        (
+            "a.jsx",
+            "export const C = (p) => <section>{eval(p.x)}</section>\n",
+        ),
+    ] {
+        let allocator = oxc_allocator::Allocator::default();
+        let mut spans = Vec::new();
+        crate::context::with_context(&allocator, path, src, |ctx| {
+            spans = NoEval.check(ctx).into_iter().map(|d| d.span).collect();
+        });
+        assert_eq!(spans.len(), 1, "{path} 应命中 no-eval");
+    }
 }
 
 // —— no-open-redirect（M3 召回扩充，juice-shop redirect 埋洞三形态） ——
@@ -215,6 +237,8 @@ fn tables_have_no_overlap() {
     assert!(COMMAND_INJECTION_TABLES.validate().is_ok());
     assert!(SSRF_TABLES.validate().is_ok());
     assert!(PROTO_POLLUTION_TABLES.validate().is_ok());
+    assert!(NO_HTML_INJECTION_TABLES.validate().is_ok());
+    assert!(NO_CODE_INJECTION_TABLES.validate().is_ok());
 }
 
 // —— no-ssrf（CWE-918） ——
@@ -955,6 +979,428 @@ export function handler(req) {
         }
     });
     assert_eq!(nodes, vec!["req.query".to_string(), ".fetch".to_string()]);
+}
+
+// —— O1b 字段/属性敏感传播 + 局部函数摘要 + sanitizer 扩展 ——
+
+#[test]
+fn field_sensitive_object_literal_prevents_unrelated_field_leak() {
+    let src = "\
+import { exec } from 'node:child_process'
+export function handler(req) {
+  const opts = { cmd: req.query.cmd, safe: 'ok' }
+  exec(opts.cmd)
+  exec(opts.safe)
+}
+";
+    let hits = injection_hits(src);
+    assert_eq!(
+        hits.len(),
+        1,
+        "只应报告 opts.cmd，不得把 opts.safe 整对象污染"
+    );
+}
+
+#[test]
+fn field_sensitive_destructuring_projects_fields() {
+    let src = "\
+import { exec } from 'node:child_process'
+export function handler(req) {
+  const opts = { cmd: req.query.cmd, safe: 'ok' }
+  const { cmd, safe } = opts
+  exec(cmd)
+  exec(safe)
+}
+";
+    assert_eq!(injection_hits(src).len(), 1);
+}
+
+#[test]
+fn field_sensitive_options_url_keys_filter() {
+    let src = "\
+import axios from 'axios'
+export async function handler(req) {
+  axios({ url: req.body.target, timeout: req.query.ms })
+  axios({ timeout: req.query.ms })
+}
+";
+    assert_eq!(
+        ssrf_hits(src).len(),
+        1,
+        "url 字段污染命中；timeout 无关字段不得误报 options 对象 SSRF"
+    );
+}
+
+#[test]
+fn field_sensitive_nested_path_projection() {
+    let src = "\
+export async function handler(req) {
+  const opts = { url: { nested: req.body.target }, safe: 'ok' }
+  fetch(opts.url.nested)
+  fetch(opts.url.safe)
+}
+";
+    assert_eq!(ssrf_hits(src).len(), 1);
+}
+
+#[test]
+fn field_sensitive_path_depth_truncation_is_conservative() {
+    let src = "\
+export async function handler(req) {
+  const opts = { url: { a: { b: { c: req.body.target } } } }
+  fetch(opts.url.a.b.c)
+  fetch(opts.url.a.other)
+}
+";
+    assert_eq!(ssrf_hits(src).len(), 1);
+}
+
+#[test]
+fn field_sensitive_options_variable_vs_unrelated_field() {
+    let src = "\
+import axios from 'axios'
+export async function handler(req) {
+  const opts = { url: req.body.target }
+  axios(opts)
+  const clean = { timeout: req.query.ms }
+  axios(clean)
+}
+";
+    assert_eq!(ssrf_hits(src).len(), 1);
+}
+
+#[test]
+fn field_sensitive_member_assignment() {
+    let src = "\
+import { exec } from 'node:child_process'
+export function handler(req) {
+  const opts = {}
+  opts.cmd = req.query.cmd
+  exec(opts.cmd)
+  exec(opts.safe)
+}
+";
+    assert_eq!(injection_hits(src).len(), 1);
+}
+
+#[test]
+fn numeric_sanitizers_clean_injection_sinks() {
+    let src = "\
+import { exec } from 'node:child_process'
+export function handler(req) {
+  exec('echo ' + parseInt(req.query.id))
+}
+";
+    assert!(injection_hits(src).is_empty());
+
+    let src = "\
+import fs from 'node:fs'
+const files = fs.readdirSync('.')
+fs.readFileSync(Number(files[0]))
+";
+    assert!(traversal_hits(src).is_empty());
+
+    let src = "\
+export function handler(req) {
+  return fetch('https://example.test/' + parseFloat(req.query.id))
+}
+";
+    assert!(ssrf_hits(src).is_empty());
+}
+
+#[test]
+fn local_function_pass_through_and_arrow_wrapper() {
+    let src = "\
+import { exec } from 'node:child_process'
+function pass(x) { return x }
+export function handler(req) {
+  exec(pass(req.query.cmd))
+}
+";
+    let hits = injection_hits(src);
+    assert_eq!(hits.len(), 1);
+
+    let src = "\
+import { exec } from 'node:child_process'
+const wrap = (x) => 'echo ' + x
+export function handler(req) {
+  exec(wrap(req.query.cmd))
+}
+";
+    let hits = injection_hits(src);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].1, vec!["source", "propagation", "sink"]);
+}
+
+#[test]
+fn local_function_sanitizer_return_is_clean() {
+    let src = "\
+import path from 'node:path'
+import fs from 'node:fs'
+function clean(x) { return path.basename(x) }
+const files = fs.readdirSync('.')
+files.map((f) => fs.readFileSync(clean(f)))
+";
+    assert!(traversal_hits(src).is_empty());
+}
+
+#[test]
+fn local_function_mixed_sanitizer_chain_keeps_sanitizer_event() {
+    let src = "\
+import path from 'node:path'
+import fs from 'node:fs'
+function mix(x) { return x + path.basename(x) }
+const files = fs.readdirSync('.')
+fs.readFileSync(mix(files[0]))
+";
+    let events = traversal_events(src);
+    assert_eq!(events.len(), 1);
+    let kinds: Vec<&str> = events[0].iter().map(|(k, _)| k.as_str()).collect();
+    assert!(kinds.contains(&"source"));
+    assert!(
+        kinds.contains(&"sanitizer"),
+        "混合 sanitizer 痕迹应保留在链中"
+    );
+    assert!(kinds.contains(&"sink"));
+}
+
+#[test]
+fn local_function_side_effect_sink() {
+    let src = "\
+import { exec } from 'node:child_process'
+function run(cmd) {
+  exec(cmd)
+}
+export function handler(req) {
+  run(req.query.cmd)
+}
+";
+    assert_eq!(injection_hits(src).len(), 1);
+}
+
+#[test]
+fn local_function_calls_do_not_leak_previous_argument_taint() {
+    let src = "\
+import { exec } from 'node:child_process'
+function pass(x) { return x }
+export function handler(req) {
+  exec(pass(req.query.cmd))
+  exec(pass('safe'))
+}
+";
+    assert_eq!(injection_hits(src).len(), 1);
+}
+
+#[test]
+fn local_function_recursion_is_cut_off() {
+    let src = "\
+import { exec } from 'node:child_process'
+function rec(x) { return rec(x) }
+export function handler(req) {
+  exec(rec(req.query.cmd))
+}
+";
+    assert!(injection_hits(src).is_empty());
+}
+
+#[test]
+fn local_function_destructured_param_projects_field() {
+    let src = "\
+import { exec } from 'node:child_process'
+function pick({ cmd }) { return cmd }
+export function handler(req) {
+  exec(pick(req.query))
+}
+";
+    assert_eq!(injection_hits(src).len(), 1);
+
+    let src = "\
+import { exec } from 'node:child_process'
+function field(x) { return x.cmd }
+export function handler(req) {
+  exec(field({ cmd: req.query.cmd, safe: 'ok' }))
+  exec(field({ cmd: 'safe' }))
+}
+";
+    assert_eq!(injection_hits(src).len(), 1);
+}
+
+#[test]
+fn local_function_side_effect_updates_outer_state() {
+    let src = "\
+import { exec } from 'node:child_process'
+let saved = ''
+function remember(x) {
+  saved = x
+}
+export function handler(req) {
+  remember(req.query.cmd)
+  exec(saved)
+}
+";
+    assert_eq!(injection_hits(src).len(), 1);
+}
+
+#[test]
+fn local_function_recursive_nested_call_is_one_level_boundary() {
+    let src = "\
+import { exec } from 'node:child_process'
+function pass(x) { return x }
+function outer(x) { return pass(x) }
+export function handler(req) {
+  exec(outer(req.query.cmd))
+}
+";
+    assert!(
+        injection_hits(src).is_empty(),
+        "仅同文件一层摘要：嵌套局部函数调用不继续展开（保守边界）"
+    );
+}
+
+// —— O1b 新 checker：no-html-injection / no-code-injection + TSX/JSX 语义 ——
+
+fn html_hits_in(path: &str, source: &str) -> Vec<(u32, Vec<&'static str>)> {
+    let allocator = oxc_allocator::Allocator::default();
+    let mut out = Vec::new();
+    crate::context::with_context(&allocator, path, source, |ctx| {
+        for d in NoHtmlInjection.check(ctx) {
+            out.push((d.span.start, d.path_events.iter().map(|e| e.kind).collect()));
+        }
+    });
+    out
+}
+
+fn code_hits_in(path: &str, source: &str) -> Vec<(u32, Vec<&'static str>)> {
+    let allocator = oxc_allocator::Allocator::default();
+    let mut out = Vec::new();
+    crate::context::with_context(&allocator, path, source, |ctx| {
+        for d in NoCodeInjection.check(ctx) {
+            out.push((d.span.start, d.path_events.iter().map(|e| e.kind).collect()));
+        }
+    });
+    out
+}
+
+fn injection_hits_in(path: &str, source: &str) -> Vec<(u32, Vec<&'static str>)> {
+    let allocator = oxc_allocator::Allocator::default();
+    let mut out = Vec::new();
+    crate::context::with_context(&allocator, path, source, |ctx| {
+        for d in NoCommandInjection.check(ctx) {
+            out.push((d.span.start, d.path_events.iter().map(|e| e.kind).collect()));
+        }
+    });
+    out
+}
+
+#[test]
+fn html_injection_dom_document_and_response_boundary_cases() {
+    let dom = "\
+export function handler(req) {
+  const el = document.getElementById('x')
+  el.innerHTML = req.query.name
+}
+";
+    assert_eq!(html_hits_in("a.ts", dom).len(), 1);
+
+    let document_write = "\
+export function handler(req) {
+  document.write(req.query.name)
+}
+";
+    assert_eq!(html_hits_in("a.ts", document_write).len(), 1);
+
+    // 评审收窄：服务端响应 sink 未建模（res.send 可为 JSON/纯文本；res.end 可非 HTML）
+    let response_boundary = "\
+export function handler(req, res) {
+  res.writeHead(404, { 'Content-Type': 'text/plain;charset=UTF-8' })
+  res.end(req.query.name)
+  res.send({ data: req.query.name })
+  res.send(req.query.name)
+}
+";
+    assert!(
+        html_hits_in("a.ts", response_boundary).is_empty(),
+        "响应 sink 不在 no-html-injection O1b 模型内（需 Content-Type/框架上下文）"
+    );
+
+    let clean = "\
+export function handler(req) {
+  const el = document.getElementById('x')
+  el.innerHTML = '<b>static</b>'
+  document.write(String(Number(req.query.id)))
+}
+";
+    assert!(html_hits_in("a.ts", clean).is_empty());
+}
+
+#[test]
+fn html_injection_react_jsx_dangerously_set_inner_html() {
+    let src = "\
+export function Card(req: any) {
+  return <div dangerouslySetInnerHTML={{ __html: req.query.html }} />
+}
+";
+    assert_eq!(html_hits_in("a.tsx", src).len(), 1);
+
+    let clean = "\
+export function Card(req: any) {
+  return <div dangerouslySetInnerHTML={{ __html: '<b>safe</b>' }}>{req.query.label}</div>
+}
+";
+    assert!(html_hits_in("a.tsx", clean).is_empty());
+}
+
+#[test]
+fn code_injection_eval_new_function_and_vm_with_negatives() {
+    let eval_src = "\
+export function handler(req) {
+  return eval(req.query.code)
+}
+";
+    assert_eq!(code_hits_in("a.ts", eval_src).len(), 1);
+
+    let new_fn = "\
+export function handler(req) {
+  return new Function(req.query.code)
+}
+";
+    assert_eq!(code_hits_in("a.ts", new_fn).len(), 1);
+
+    let vm_src = "\
+import vm from 'node:vm'
+export function handler(req) {
+  return vm.runInNewContext(req.query.code, {})
+}
+";
+    assert_eq!(code_hits_in("a.ts", vm_src).len(), 1);
+
+    let clean = "\
+function eval(x) { return x }
+export function handler(req) {
+  return eval(parseInt(req.query.code))
+}
+";
+    assert!(code_hits_in("a.ts", clean).is_empty());
+}
+
+#[test]
+fn jsx_attribute_and_child_expression_propagation() {
+    let src = "\
+import { exec } from 'node:child_process'
+export function Link(req: any) {
+  return exec(<a href={req.query.url}>{req.query.cmd}</a>)
+}
+";
+    let hits = injection_hits_in("a.tsx", src);
+    assert_eq!(hits.len(), 1, "JSX 属性/子表达式容器污点应传播到元素值");
+
+    let clean = "\
+import { exec } from 'node:child_process'
+export function Link() {
+  return exec(<a href=\"https://example.test\">safe</a>)
+}
+";
+    assert!(injection_hits_in("a.tsx", clean).is_empty());
 }
 
 // —— arch-boundaries（T2.4） ——

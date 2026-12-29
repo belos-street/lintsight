@@ -2,13 +2,13 @@
 //!
 //! 不含规则 id；校验失败一律返回 None（strict：漏报优于误报）。
 
-use std::collections::BTreeMap;
-
 use oxc_ast::ast::{CallExpression, Expression, IdentifierReference};
-use oxc_syntax::symbol::SymbolId;
 
 use super::TaintTables;
-use crate::context::{FileContext, ImportBinding, ImportedName, ModuleKind, ModuleRef, ParamDecl};
+use crate::context::{
+    FileContext, FrameworkIndex, FrameworkRole, ImportBinding, ImportedName, ModuleKind, ModuleRef,
+    ParamBinding,
+};
 
 /// map 家族迭代方法：回调逐元素调用 → 回调参数继承容器污染（v0 补齐④）
 pub(crate) const CALLBACK_ITER_METHODS: &[&str] = &["map", "forEach", "filter", "flatMap"];
@@ -16,89 +16,17 @@ pub(crate) const CALLBACK_ITER_METHODS: &[&str] = &["map", "forEach", "filter", 
 /// options 对象的 URL 语义键（v0 补齐③）
 pub(crate) const URL_KEYS: &[&str] = &["url", "uri", "baseURL", "hostname"];
 
-/// 请求作用域解构语义名（框架字段集合；仅解构参数角色使用）
-pub(crate) const REQUEST_SCOPE_NAMES: &[&str] = &["query", "body", "params", "headers", "cookies"];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FrameworkRole {
-    Request,
-    Response,
-    Context,
-    RequestField,
-}
-
-impl FrameworkRole {
-    pub(crate) fn aliases(self) -> &'static [&'static str] {
-        match self {
-            FrameworkRole::Request => &["req", "request"],
-            FrameworkRole::Response => &["res", "response"],
-            FrameworkRole::Context => &["ctx", "c"],
-            FrameworkRole::RequestField => &[],
-        }
+pub(crate) fn jsx_attribute_target(name: &str) -> ResolvedTarget {
+    ResolvedTarget::SyntheticMember {
+        namespace: "jsx",
+        member: name.to_string(),
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ParamBinding {
-    pub(crate) symbol: SymbolId,
-    pub(crate) role: FrameworkRole,
-    pub(crate) member_path: Vec<String>,
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct FrameworkIndex {
-    params: BTreeMap<u32, ParamBinding>,
-}
-
-impl FrameworkIndex {
-    pub(crate) fn build(ctx: &FileContext) -> Self {
-        let mut params = BTreeMap::new();
-        for decl in ctx.param_decls() {
-            if let Some(role) = classify_role(ctx, decl) {
-                params.insert(
-                    decl.symbol.index() as u32,
-                    ParamBinding {
-                        symbol: decl.symbol,
-                        role,
-                        member_path: decl.pattern_path.clone(),
-                    },
-                );
-            }
-        }
-        Self { params }
-    }
-
-    pub(crate) fn binding_of(&self, sym: SymbolId) -> Option<&ParamBinding> {
-        self.params.get(&(sym.index() as u32))
-    }
-}
-
-fn classify_role(ctx: &FileContext, decl: &ParamDecl) -> Option<FrameworkRole> {
-    if decl.is_rest {
-        return None;
-    }
-    if !decl.pattern_path.is_empty() {
-        let first = decl.pattern_path.first()?;
-        if REQUEST_SCOPE_NAMES.contains(&first.as_str()) {
-            return Some(FrameworkRole::RequestField);
-        }
-        return None;
-    }
-    // 可识别类型注解优先；未识别/缺省时按参数名集合回退（含 req: any 等常见写法）。
-    if let Some(type_name) = decl.type_name.as_deref() {
-        match type_name {
-            "Request" => return Some(FrameworkRole::Request),
-            "Response" => return Some(FrameworkRole::Response),
-            "Context" => return Some(FrameworkRole::Context),
-            _ => {}
-        }
-    }
-    let name = ctx.semantic().scoping().symbol_name(decl.symbol);
-    match name {
-        "req" | "request" => Some(FrameworkRole::Request),
-        "res" | "response" => Some(FrameworkRole::Response),
-        "ctx" | "c" => Some(FrameworkRole::Context),
-        _ => None,
+pub(crate) fn dom_sink_target(member: &str) -> ResolvedTarget {
+    ResolvedTarget::SyntheticMember {
+        namespace: "dom",
+        member: member.to_string(),
     }
 }
 
@@ -121,6 +49,11 @@ pub(crate) enum ResolvedTarget {
     FrameworkMember {
         role: FrameworkRole,
         root: String,
+        member: String,
+    },
+    /// 非调用型合成目标（O1b JSX 属性 / DOM 成员 sink）：按 `(namespace, member)` 查表。
+    SyntheticMember {
+        namespace: &'static str,
         member: String,
     },
 }

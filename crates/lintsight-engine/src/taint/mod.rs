@@ -45,11 +45,11 @@ use std::collections::BTreeMap;
 use oxc_ast::ast::Expression;
 use oxc_span::Span;
 
-use crate::context::{FileContext, ModuleKind};
+use crate::context::{FileContext, FrameworkRole, ModuleKind};
 use crate::protocol::PathEvent;
 
 use eval::Analyzer;
-use resolve::{FrameworkIndex, FrameworkRole, ResolvedTarget};
+use resolve::ResolvedTarget;
 use state::BlockState;
 
 /// 函数表条目：(命名空间对象, 方法名)，如 ("fs", "readdirSync")。按名字匹配——
@@ -110,6 +110,9 @@ pub struct TaintTables {
     pub global_calls: &'static [&'static str],
     /// 未绑定全局对象白名单（O1a）：仅这些对象成员允许命中（如 Object.assign）。
     pub global_objects: &'static [&'static str],
+    /// O1b 字段敏感 options 对象语义（如 SSRf/axios({ url })）：sink 实参为对象字段污染时
+    /// 仅路径首段命中 `URL_KEYS` 的字段视为污染（避免 timeout 等无关字段误报）。
+    pub options_url_keys: bool,
 }
 
 impl TaintTables {
@@ -215,6 +218,9 @@ impl TaintTables {
             ResolvedTarget::FrameworkMember { role, member, .. } => {
                 self.framework_kind(*role, member.as_str())
             }
+            ResolvedTarget::SyntheticMember { namespace, member } => {
+                self.member_kind((namespace, member.as_str()))
+            }
         }
     }
 
@@ -234,6 +240,9 @@ impl TaintTables {
             ResolvedTarget::GlobalCall { name } => (String::new(), name.clone()),
             ResolvedTarget::GlobalMember { object, member } => (object.clone(), member.clone()),
             ResolvedTarget::FrameworkMember { root, member, .. } => (root.clone(), member.clone()),
+            ResolvedTarget::SyntheticMember { namespace, member } => {
+                ((*namespace).to_string(), member.clone())
+            }
         }
     }
 
@@ -278,11 +287,13 @@ pub fn run(ctx: &FileContext, tables: &TaintTables) -> Vec<SinkHit> {
         .expect("taint tables 交叠（登记期必须拦截）");
 
     let cfg = ctx.semantic().cfg().expect("CFG 未构建");
-    let framework = FrameworkIndex::build(ctx);
     let mut analyzer = Analyzer {
         ctx,
         tables,
-        framework,
+        framework: ctx.framework(),
+        local_fns: ctx.local_functions(),
+        call_depth: 0,
+        processed_local_calls: std::collections::BTreeSet::new(),
         hits: Vec::new(),
     };
 
@@ -299,14 +310,15 @@ pub fn run(ctx: &FileContext, tables: &TaintTables) -> Vec<SinkHit> {
             break;
         }
         let mut state = in_state.remove(&block).unwrap_or_default();
+        analyzer.begin_block();
         for nid in ctx.block_nodes().get(block as usize).into_iter().flatten() {
             analyzer.process_node(*nid, &mut state);
         }
 
-        // out 扩大才向后继传播
+        // out 扩大才向后继传播（O1b：按 (SymbolId, FieldPath) 语义子集判断）
         let propagated = out_state
             .get(&block)
-            .is_none_or(|old| !state.syms.is_subset(&old.syms));
+            .is_none_or(|old| !state.is_subset_of(old));
         out_state.insert(block, state.clone());
         if propagated {
             let bnode = oxc_cfg::BlockNodeId::new(block as usize);
@@ -315,17 +327,7 @@ pub fn run(ctx: &FileContext, tables: &TaintTables) -> Vec<SinkHit> {
                 .neighbors_directed(bnode, oxc_cfg::graph::Direction::Outgoing)
             {
                 let entry = in_state.entry(succ.index() as u32).or_default();
-                let before = entry.syms.len();
-                for sym in &state.syms {
-                    entry.syms.insert(*sym);
-                    if let Some(chain) = state.chain_of(*sym) {
-                        entry
-                            .prov
-                            .entry(sym.index() as u32)
-                            .or_insert_with(|| chain.clone());
-                    }
-                }
-                if entry.syms.len() != before {
+                if entry.merge_from(&state) {
                     worklist.push(succ.index() as u32);
                 }
             }

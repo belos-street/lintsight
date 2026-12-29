@@ -103,24 +103,32 @@ describe('规则注册表 CI 校验（T1.11）', () => {
     }
   })
 
-  test('supersedes 消解对（M2 §4.4）：仅 engine 条目可用，目标必须是在册 lintsight-js 规则', () => {
+  test('supersedes 消解对（M2 §4.4）：仅 engine 条目可用，目标为在册 JS 或 engine 规则', () => {
     for (const entry of registry) {
       if (!entry.supersedes) continue
       expect(entry.owner, `${entry.ruleId}.supersedes`).toBe('lintsight-engine')
       for (const target of entry.supersedes) {
+        expect(target, `${entry.ruleId}.supersedes 不得自指`).not.toBe(
+          entry.ruleId
+        )
         const t = getRegistryEntry(target)
         expect(
           t,
           `${entry.ruleId}.supersedes 目标 ${target} 未登记`
         ).toBeDefined()
-        expect(t!.owner, `${entry.ruleId}.supersedes 目标 ${target}`).toBe(
-          'lintsight-js'
-        )
+        expect(
+          ['lintsight-js', 'lintsight-engine'],
+          `${entry.ruleId}.supersedes 目标 ${target} owner`
+        ).toContain(t!.owner)
       }
     }
-    // 消解锚点条目在册（no-path-traversal → no-non-literal-fs-filename）
+    // 消解锚点条目在册（engine→JS 与 engine→engine）
     const pt = getRegistryEntry('lintsight-engine/no-path-traversal')
     expect(pt?.supersedes).toContain('lintsight/no-non-literal-fs-filename')
+    const ci = getRegistryEntry('lintsight-engine/no-code-injection')
+    expect(ci?.supersedes).toContain('lintsight-engine/no-eval')
+    const hi = getRegistryEntry('lintsight-engine/no-html-injection')
+    expect(hi?.supersedes).toContain('lintsight/no-innerhtml-assignment')
   })
 
   test('engine 条目 owner/detection 合法（lintsight-engine 条目 CI 校验）', () => {

@@ -15,7 +15,12 @@ pub(crate) const PATH_TRAVERSAL_TABLES: TaintTables = TaintTables {
     sources: &[("fs", "readdirSync")],
     member_sources: &[],
     propagators: &[("path", "join")],
-    sanitizers: &[("path", "basename")],
+    sanitizers: &[
+        ("path", "basename"),
+        ("", "parseInt"),
+        ("", "parseFloat"),
+        ("", "Number"),
+    ],
     sinks: &[
         ("fs", "readFileSync"),
         ("fs", "readFile"),
@@ -26,8 +31,9 @@ pub(crate) const PATH_TRAVERSAL_TABLES: TaintTables = TaintTables {
     ],
     sink_arg_index: 0,
     anchored_concat_clean: false,
-    global_calls: &[],
+    global_calls: &["parseInt", "parseFloat", "Number"],
     global_objects: &[],
+    options_url_keys: false,
 };
 
 pub(crate) struct NoPathTraversal;

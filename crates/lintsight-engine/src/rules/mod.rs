@@ -27,7 +27,8 @@ use arch_boundaries::ArchBoundaries;
 use deep_import::NoDeepImport;
 use no_eval::NoEval;
 use taint::{
-    NoCommandInjection, NoOpenRedirect, NoPathTraversal, NoPrototypePollutionMerge, NoSsrf,
+    NoCodeInjection, NoCommandInjection, NoHtmlInjection, NoOpenRedirect, NoPathTraversal,
+    NoPrototypePollutionMerge, NoSsrf,
 };
 
 pub struct RawDiag {
@@ -62,6 +63,8 @@ pub fn registry(
         Box::new(NoSsrf),
         Box::new(NoPrototypePollutionMerge),
         Box::new(NoOpenRedirect),
+        Box::new(NoHtmlInjection),
+        Box::new(NoCodeInjection),
     ];
     if let Some(cfg) = arch {
         rules.push(Box::new(ArchBoundaries {

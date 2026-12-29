@@ -40,6 +40,7 @@ pub(crate) const PROTO_POLLUTION_TABLES: TaintTables = TaintTables {
     anchored_concat_clean: false,
     global_calls: &[],
     global_objects: &["Object"],
+    options_url_keys: false,
 };
 
 /// no-prototype-pollution-merge：可控源流入合并/深写目标，攻击者可借

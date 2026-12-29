@@ -27,7 +27,7 @@ pub(crate) const COMMAND_INJECTION_TABLES: TaintTables = TaintTables {
         ("ctx", "request"),
     ],
     propagators: &[("path", "join")],
-    sanitizers: &[],
+    sanitizers: &[("", "parseInt"), ("", "parseFloat"), ("", "Number")],
     sinks: &[
         ("", "exec"),
         ("", "execSync"),
@@ -44,8 +44,9 @@ pub(crate) const COMMAND_INJECTION_TABLES: TaintTables = TaintTables {
     ],
     sink_arg_index: 0,
     anchored_concat_clean: false,
-    global_calls: &[],
+    global_calls: &["parseInt", "parseFloat", "Number"],
     global_objects: &[],
+    options_url_keys: false,
 };
 
 /// no-command-injection：外部可控输入未验证抵达 shell 执行 sink。

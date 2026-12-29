@@ -26,7 +26,7 @@ pub(crate) const SSRF_TABLES: TaintTables = TaintTables {
         ("ctx", "request"),
     ],
     propagators: &[("path", "join")],
-    sanitizers: &[],
+    sanitizers: &[("", "parseInt"), ("", "parseFloat"), ("", "Number")],
     sinks: &[
         ("", "fetch"),
         ("", "axios"),
@@ -42,8 +42,9 @@ pub(crate) const SSRF_TABLES: TaintTables = TaintTables {
     ],
     sink_arg_index: 0,
     anchored_concat_clean: false,
-    global_calls: &["fetch"],
+    global_calls: &["fetch", "parseInt", "parseFloat", "Number"],
     global_objects: &[],
+    options_url_keys: true,
 };
 
 /// no-ssrf：外部可控 URL 未验证（host allowlist）抵达服务端出站请求。

@@ -12,7 +12,8 @@
 mod bindings;
 use bindings::{normalize_module, BindingIndex};
 pub use bindings::{
-    ImportBinding, ImportedName, ModuleKind, ModuleRef, ParamDecl, ReExportBinding,
+    FrameworkIndex, FrameworkRole, ImportBinding, ImportedName, LocalFunctionIndex, ModuleKind,
+    ModuleRef, ParamBinding, ParamDecl, ReExportBinding,
 };
 
 use std::collections::HashMap;
@@ -20,7 +21,7 @@ use std::collections::HashMap;
 use oxc_allocator::Allocator;
 use oxc_ast::AstKind;
 use oxc_semantic::{Semantic, SemanticBuilder};
-use oxc_span::{SourceType, Span};
+use oxc_span::{GetSpan, SourceType, Span};
 use oxc_syntax::{node::NodeId, reference::ReferenceId, symbol::SymbolId};
 
 use crate::protocol::TsPathMapping;
@@ -59,6 +60,8 @@ pub struct FileContext<'a> {
     ref2sym: HashMap<u32, SymbolId>,
     /// AST 节点按所属 CFG 块分组（NodeId 递增 ≈ 源码序；taint worklist 的块内遍历序）
     block_nodes: Vec<Vec<u32>>,
+    /// O1b 回调重放索引：按 span.start 升序（同 start 保 NodeId 序），二分定位 body 范围
+    span_nodes: Vec<(u32, u32, u32)>, // (span.start, span.end, node_idx)
     bindings: BindingIndex,
     ts_paths: Vec<TsPathMapping>,
 }
@@ -111,10 +114,16 @@ pub fn with_context_config<'a, T>(
         .map(|cfg| cfg.basic_blocks.len())
         .unwrap_or(0);
     let mut block_nodes: Vec<Vec<u32>> = vec![Vec::new(); n_blocks];
-    for (node_id, _) in semantic.nodes().iter_enumerated() {
+    let mut span_nodes: Vec<(u32, u32, u32)> = Vec::new();
+    for (node_id, node) in semantic.nodes().iter_enumerated() {
         let block = semantic.nodes().cfg_id(node_id);
-        block_nodes[block.index()].push(node_id.index() as u32);
+        let idx = node_id.index() as u32;
+        block_nodes[block.index()].push(idx);
+        let span = node.kind().span();
+        span_nodes.push((span.start, span.end, idx));
     }
+    // 同 start 保持 NodeId 序（AST 前序：父先于子），保证重放顺序与全量遍历一致。
+    span_nodes.sort_unstable_by_key(|(start, _, idx)| (*start, *idx));
 
     let ctx = FileContext {
         rel_path: rel_path.into(),
@@ -123,6 +132,7 @@ pub fn with_context_config<'a, T>(
         line_map,
         ref2sym,
         block_nodes,
+        span_nodes,
         bindings,
         ts_paths: ts_paths.to_vec(),
     };
@@ -165,6 +175,22 @@ impl<'a> FileContext<'a> {
             .kind()
     }
 
+    /// 完全包含于 span 内的节点（按源码前序 / 同 start 保 NodeId 序）；
+    /// O(log n + k) 返回，替代回调重放的全量节点过滤（O1b/O6）。
+    pub fn nodes_in_span(&self, span: Span) -> Vec<u32> {
+        let lo = self
+            .span_nodes
+            .partition_point(|(start, _, _)| *start < span.start);
+        let hi = self
+            .span_nodes
+            .partition_point(|(start, _, _)| *start <= span.end);
+        self.span_nodes[lo..hi]
+            .iter()
+            .filter(|(_, end, _)| *end <= span.end)
+            .map(|(_, _, idx)| *idx)
+            .collect()
+    }
+
     /// span 对应源码文本切片（字节偏移，AST span 天然对齐 char boundary）
     pub fn source_text(&self, span: Span) -> &'a str {
         &self.source[span.start as usize..span.end as usize]
@@ -184,6 +210,14 @@ impl<'a> FileContext<'a> {
 
     pub fn reexports(&self) -> &[ReExportBinding] {
         self.bindings.reexports()
+    }
+
+    pub fn framework(&self) -> &FrameworkIndex {
+        self.bindings.framework()
+    }
+
+    pub fn local_functions(&self) -> &LocalFunctionIndex {
+        self.bindings.local_functions()
     }
 
     /// 模块说明符归一（供 require('literal') 直接成员调用等解析点复用同一口径）。
@@ -244,6 +278,66 @@ mod tests {
         let allocator = Allocator::default();
         with_context(&allocator, "a.ts", SNIPPET, |ctx| {
             assert_eq!(ctx.source_text(Span::new(0, 5)), "const");
+        });
+    }
+
+    #[test]
+    fn parses_tsx_and_jsx_into_semantic_nodes() {
+        let tsx =
+            "type Props = { title: string }\nexport const C = (p: Props) => <div>{p.title}</div>\n";
+        let allocator = Allocator::default();
+        with_context(&allocator, "a.tsx", tsx, |ctx| {
+            let has_jsx = ctx
+                .semantic()
+                .nodes()
+                .iter()
+                .any(|n| matches!(n.kind(), AstKind::JSXElement(_)));
+            assert!(has_jsx, "TSX 应解析出 JSXElement 节点");
+            assert!(ctx.semantic().cfg().is_some());
+        });
+
+        let jsx = "export const C = (p) => <section>{p.title}</section>\n";
+        let allocator = Allocator::default();
+        with_context(&allocator, "a.jsx", jsx, |ctx| {
+            let has_jsx = ctx
+                .semantic()
+                .nodes()
+                .iter()
+                .any(|n| matches!(n.kind(), AstKind::JSXElement(_)));
+            assert!(has_jsx, "JSX 应解析出 JSXElement 节点");
+        });
+    }
+
+    #[test]
+    fn span_index_matches_full_scan_order() {
+        let source = "\
+files.map((f) => {
+  const x = f
+  fs.readFileSync(x)
+})
+";
+        let allocator = Allocator::default();
+        with_context(&allocator, "a.ts", source, |ctx| {
+            let mut body_span = None;
+            for (_, node) in ctx.semantic().nodes().iter_enumerated() {
+                if let AstKind::ArrowFunctionExpression(arrow) = node.kind() {
+                    body_span = Some(arrow.body.span());
+                }
+            }
+            let body_span = body_span.expect("fixture 应含箭头函数");
+            let expected: Vec<u32> = ctx
+                .semantic()
+                .nodes()
+                .iter_enumerated()
+                .filter(|(_, node)| {
+                    let s = node.kind().span();
+                    s.start >= body_span.start && s.end <= body_span.end
+                })
+                .map(|(nid, _)| nid.index() as u32)
+                .collect();
+            let got = ctx.nodes_in_span(body_span);
+            assert!(!got.is_empty());
+            assert_eq!(got, expected, "span 索引顺序须与全量 NodeId 前序过滤一致");
         });
     }
 }

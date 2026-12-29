@@ -1,139 +1,276 @@
 //! 表达式污点求值 + 节点处理/回调重放（`Analyzer`）。
+//! O1b：字段/属性敏感污点值（TaintFact）、局部函数一层摘要/副作用重放、JSX 语义。
 //! 规则表策略仅经 `TaintTables` 注入；本模块不包含任何具体规则 id/表。
 
+use std::collections::BTreeSet;
+
 use oxc_ast::ast::{
-    AssignmentTarget, BindingPattern, Expression, ForStatementLeft, ObjectPropertyKind,
+    ArrowFunctionBody, AssignmentTarget, BindingPattern, CallExpression, Expression,
+    ForStatementLeft, JSXAttribute, JSXAttributeItem, JSXAttributeName, JSXAttributeValue,
+    JSXChild, JSXElement, JSXExpression, JSXExpressionContainer, JSXFragment, ObjectPropertyKind,
 };
+use oxc_ast::AstKind;
 use oxc_span::{GetSpan, Span};
 use oxc_syntax::symbol::SymbolId;
 
 use super::resolve::{
-    resolve_call_target, resolve_member_source, FrameworkIndex, CALLBACK_ITER_METHODS, URL_KEYS,
+    dom_sink_target, jsx_attribute_target, resolve_call_target, resolve_member_source,
+    CALLBACK_ITER_METHODS, URL_KEYS,
 };
-use super::state::BlockState;
+use super::state::{
+    collapse_to_whole, merge_fact_chains, normalize_facts, BlockState, FieldPath, TaintFact,
+    TaintValue,
+};
 use super::{event_owned, EventKind, SinkHit, TaintTables};
 use crate::context::FileContext;
+use crate::context::{FrameworkIndex, LocalFunctionIndex};
 use crate::protocol::PathEvent;
 
 pub(crate) struct Analyzer<'a, 't> {
     pub(crate) ctx: &'a FileContext<'a>,
     pub(crate) tables: &'t TaintTables,
-    pub(crate) framework: FrameworkIndex,
+    pub(crate) framework: &'a FrameworkIndex,
+    pub(crate) local_fns: &'a LocalFunctionIndex,
+    /// 局部函数重放深度（0 = 顶层；>0 时不再展开局部函数调用：仅同文件一层，递归截断）
+    pub(crate) call_depth: u8,
+    /// 当前 CFG 块内已重放过的局部调用点（span.start）→ 避免 eval 与 process_node 重复执行
+    pub(crate) processed_local_calls: BTreeSet<u32>,
     pub(crate) hits: Vec<SinkHit>,
 }
 
-impl<'a, 't> Analyzer<'a, 't> {
-    /// 解构模式展开（v0 补齐①）：把污染传给模式绑定的全部符号——ObjectPattern
-    /// 取 BindingProperty 的 value，ArrayPattern 取元素；默认值（AssignmentPattern）
-    /// 与 rest 递归展开。chain 由调用方持引用，逐绑定 clone 分发。
-    fn taint_binding_pattern(
-        &self,
-        pattern: &BindingPattern,
-        chain: &[PathEvent],
-        state: &mut BlockState,
-    ) {
-        match pattern {
-            BindingPattern::BindingIdentifier(bi) => state.taint(bi.symbol_id(), chain.to_vec()),
-            BindingPattern::ObjectPattern(obj) => {
-                for prop in &obj.properties {
-                    self.taint_binding_pattern(&prop.value, chain, state);
-                }
-                if let Some(rest) = &obj.rest {
-                    self.taint_binding_pattern(&rest.argument, chain, state);
-                }
-            }
-            BindingPattern::ArrayPattern(arr) => {
-                for elem in arr.elements.iter().flatten() {
-                    self.taint_binding_pattern(elem, chain, state);
-                }
-                if let Some(rest) = &arr.rest {
-                    self.taint_binding_pattern(&rest.argument, chain, state);
-                }
-            }
-            BindingPattern::AssignmentPattern(ap) => {
-                self.taint_binding_pattern(&ap.left, chain, state);
+fn project_member(facts: &[TaintFact], key: &str) -> TaintValue {
+    let mut out = Vec::new();
+    for fact in facts {
+        if fact.path.is_whole() {
+            out.push(fact.clone());
+            continue;
+        }
+        if fact.path.0.first().map(String::as_str) == Some(key) {
+            let remaining = fact.path.0[1..].to_vec();
+            out.push(TaintFact {
+                path: FieldPath::from_segments(remaining),
+                chain: fact.chain.clone(),
+            });
+        }
+    }
+    normalize_facts(out)
+}
+
+fn bind_pattern_facts(pattern: &BindingPattern, facts: &[TaintFact], state: &mut BlockState) {
+    match pattern {
+        BindingPattern::BindingIdentifier(bi) => {
+            if let Some(sym) = bi.symbol_id.get() {
+                state.taint_facts(sym, facts);
             }
         }
+        BindingPattern::ObjectPattern(obj) => {
+            for prop in &obj.properties {
+                if let Some(key) = prop.key.static_name() {
+                    let projected = project_member(facts, &key);
+                    bind_pattern_facts(&prop.value, &projected, state);
+                } else if !facts.is_empty() {
+                    let whole = collapse_to_whole(facts);
+                    bind_pattern_facts(&prop.value, &whole, state);
+                }
+            }
+            if let Some(rest) = &obj.rest {
+                if !facts.is_empty() {
+                    let whole = collapse_to_whole(facts);
+                    bind_pattern_facts(&rest.argument, &whole, state);
+                }
+            }
+        }
+        BindingPattern::ArrayPattern(arr) => {
+            if facts.is_empty() {
+                return;
+            }
+            let whole = collapse_to_whole(facts);
+            for elem in arr.elements.iter().flatten() {
+                bind_pattern_facts(elem, &whole, state);
+            }
+            if let Some(rest) = &arr.rest {
+                bind_pattern_facts(&rest.argument, &whole, state);
+            }
+        }
+        BindingPattern::AssignmentPattern(ap) => {
+            bind_pattern_facts(&ap.left, facts, state);
+        }
+    }
+}
+
+fn clear_pattern_symbols(
+    pattern: &BindingPattern,
+    state: &mut BlockState,
+    symbols: &mut BTreeSet<u32>,
+) {
+    match pattern {
+        BindingPattern::BindingIdentifier(bi) => {
+            if let Some(sym) = bi.symbol_id.get() {
+                state.clear_symbol(sym);
+                symbols.insert(sym.index() as u32);
+            }
+        }
+        BindingPattern::ObjectPattern(obj) => {
+            for prop in &obj.properties {
+                clear_pattern_symbols(&prop.value, state, symbols);
+            }
+            if let Some(rest) = &obj.rest {
+                clear_pattern_symbols(&rest.argument, state, symbols);
+            }
+        }
+        BindingPattern::ArrayPattern(arr) => {
+            for elem in arr.elements.iter().flatten() {
+                clear_pattern_symbols(elem, state, symbols);
+            }
+            if let Some(rest) = &arr.rest {
+                clear_pattern_symbols(&rest.argument, state, symbols);
+            }
+        }
+        BindingPattern::AssignmentPattern(ap) => clear_pattern_symbols(&ap.left, state, symbols),
+    }
+}
+
+fn jsx_attribute_name<'a>(attr: &'a JSXAttribute<'a>) -> Option<&'a str> {
+    match &attr.name {
+        JSXAttributeName::Identifier(id) => Some(id.name.as_str()),
+        JSXAttributeName::NamespacedName(_) => None,
+    }
+}
+
+impl<'a, 't> Analyzer<'a, 't> {
+    pub(crate) fn begin_block(&mut self) {
+        self.processed_local_calls.clear();
     }
 
     pub(crate) fn process_node(&mut self, node_idx: u32, state: &mut BlockState) {
         match self.kind(node_idx) {
             // const x = <tainted> / const { a } = <tainted> / const [x] = <tainted>
-            oxc_ast::AstKind::VariableDeclarator(vd) => {
+            AstKind::VariableDeclarator(vd) => {
                 if let Some(init) = &vd.init {
                     let mut extra = Vec::new();
-                    if let Some(chain) = self.eval(init, state, &mut extra) {
-                        // v0 补齐①：BindingIdentifier 直绑 + 解构模式（Object/Array）展开
-                        self.taint_binding_pattern(&vd.id, &chain, state);
+                    let facts = self.eval(init, state, &mut extra);
+                    if !facts.is_empty() {
+                        bind_pattern_facts(&vd.id, &facts, state);
                     }
                 }
             }
-            // x = <tainted>
-            oxc_ast::AstKind::AssignmentExpression(assign) => {
-                if let AssignmentTarget::AssignmentTargetIdentifier(ident) = &assign.left {
-                    if let Some(sid) = self.sym_of_ref(ident.reference_id()) {
-                        let mut extra = Vec::new();
-                        if let Some(chain) = self.eval(&assign.right, state, &mut extra) {
-                            state.taint(sid, chain);
+            // x = <tainted>；obj.prop = <tainted>；DOM innerHTML/outerHTML sink
+            AstKind::AssignmentExpression(assign) => {
+                let mut extra = Vec::new();
+                let facts = self.eval(&assign.right, state, &mut extra);
+                match &assign.left {
+                    AssignmentTarget::AssignmentTargetIdentifier(ident) => {
+                        if let Some(sid) = self.sym_of_ref(ident.reference_id()) {
+                            state.taint_facts(sid, &facts);
                         }
                     }
+                    AssignmentTarget::StaticMemberExpression(member) => {
+                        let prop = member.property.name.as_str();
+                        let target = dom_sink_target(prop);
+                        if self.tables.is_sink_resolved(&target) && !facts.is_empty() {
+                            let (obj, func) = TaintTables::resolved_display(&target);
+                            let chain = merge_fact_chains(&facts).unwrap_or_default();
+                            self.record_sink(assign.span, (obj, func), chain, assign.span.start);
+                        }
+                        if let Expression::Identifier(base) = &member.object {
+                            if let Some(sid) = self.sym_of_ref(base.reference_id()) {
+                                for fact in &facts {
+                                    let path = fact.path.prefixed(prop);
+                                    state.taint_at(sid, path, fact.chain.clone());
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
-            // sink 检查：绑定解析后的目标（模块/全局/框架）——参数位由表配置
-            oxc_ast::AstKind::CallExpression(call) => {
-                if let Some(target) = resolve_call_target(self.ctx, &self.framework, &call.callee) {
-                    if self.tables.is_sink_resolved(&target) {
-                        let (obj, func) = TaintTables::resolved_display(&target);
+            // sink 检查：绑定解析后的目标（模块/全局/框架/合成 JSX/DOM）——参数位由表配置
+            AstKind::CallExpression(call) => {
+                let target = resolve_call_target(self.ctx, self.framework, &call.callee);
+                if let Some(target) = &target {
+                    if self.tables.is_sink_resolved(target) {
+                        let (obj, func) = TaintTables::resolved_display(target);
                         let arg = call
                             .arguments
                             .get(self.tables.sink_arg_index)
-                            .or_else(|| call.arguments.first());
-                        let mut extra = Vec::new();
-                        if let Some(chain) = arg
-                            .and_then(|a| a.as_expression())
-                            .and_then(|e| self.eval(e, state, &mut extra))
-                        {
-                            // 证据链 = 污染链 + 混合实参中「已尝试清洗」的痕迹 + sink
-                            let mut full = chain;
-                            full.extend(extra);
-                            full.push(event_owned(EventKind::Sink, &obj, &func, call.span.start));
-                            let span: Span = call.span;
-                            // 回边不动点会重复进块 → 按 offset 去重（spike ⑤ 教训 #3）
-                            if !self.hits.iter().any(|h| h.span.start == span.start) {
-                                self.hits.push(SinkHit {
-                                    span,
-                                    func: (obj, func),
-                                    events: full,
-                                });
+                            .or_else(|| call.arguments.first())
+                            .and_then(|a| a.as_expression());
+                        if let Some(arg) = arg {
+                            let mut extra = Vec::new();
+                            let facts = self.sink_facts(arg, state, &mut extra);
+                            if !facts.is_empty() {
+                                let mut chain = merge_fact_chains(&facts).unwrap_or_default();
+                                chain.extend(extra);
+                                self.record_sink(call.span, (obj, func), chain, call.span.start);
                             }
                         }
                     }
+                } else {
+                    // 局部函数副作用（sink 在函数体内）一层重放；返回值由 eval 路径消费
+                    let _ = self.apply_local_function_call(call, state, &mut Vec::new());
                 }
-                // 回调迭代传播（v0 补齐④）：容器污染 → 回调参数继承污染
-                // （files.map(f => …) 的 f）。函数体在 CFG 中是独立流（与调用点
-                // 无边）→ 以派生态即时重放体内节点；sink 按 offset 去重保证
-                // 重放与不动点重复进入不重复报告。
+                // 回调迭代传播：容器污染 → 回调参数继承污染（span 索引重放函数体）
                 if let Expression::StaticMemberExpression(m) = &call.callee {
                     if CALLBACK_ITER_METHODS.contains(&m.property.name.as_str()) {
                         let mut probe = Vec::new();
-                        if let Some(chain) = self.eval(&m.object, state, &mut probe) {
+                        let facts = self.eval(&m.object, state, &mut probe);
+                        if !facts.is_empty() {
                             if let Some(cb) = call.arguments.first().and_then(|a| a.as_expression())
                             {
-                                self.replay_callback_body(cb, chain, state);
+                                let whole = collapse_to_whole(&facts);
+                                self.replay_callback_body(cb, &whole, state);
                             }
                         }
                     }
                 }
             }
-            // for (const f of <tainted>) → 迭代变量继承污染（readdir 消费主形态）
-            oxc_ast::AstKind::ForOfStatement(fo) => {
+            // new Function(<tainted>) 等构造型 sink
+            AstKind::NewExpression(ne) => {
+                if let Some(target) = resolve_call_target(self.ctx, self.framework, &ne.callee) {
+                    if self.tables.is_sink_resolved(&target) {
+                        let (obj, func) = TaintTables::resolved_display(&target);
+                        let arg = ne
+                            .arguments
+                            .get(self.tables.sink_arg_index)
+                            .or_else(|| ne.arguments.first())
+                            .and_then(|a| a.as_expression());
+                        if let Some(arg) = arg {
+                            let mut extra = Vec::new();
+                            let facts = self.sink_facts(arg, state, &mut extra);
+                            if !facts.is_empty() {
+                                let mut chain = merge_fact_chains(&facts).unwrap_or_default();
+                                chain.extend(extra);
+                                self.record_sink(ne.span, (obj, func), chain, ne.span.start);
+                            }
+                        }
+                    }
+                }
+            }
+            // JSX 属性 sink（React dangerouslySetInnerHTML 等）
+            AstKind::JSXAttribute(attr) => {
+                if let Some(name) = jsx_attribute_name(attr) {
+                    let target = jsx_attribute_target(name);
+                    if self.tables.is_sink_resolved(&target) {
+                        let mut extra = Vec::new();
+                        let facts = self.eval_jsx_sink_value(attr, name, state, &mut extra);
+                        if !facts.is_empty() {
+                            let (obj, func) = TaintTables::resolved_display(&target);
+                            let mut chain = merge_fact_chains(&facts).unwrap_or_default();
+                            chain.extend(extra);
+                            self.record_sink(attr.span, (obj, func), chain, attr.span.start);
+                        }
+                    }
+                }
+            }
+            // for (const f of <tainted>) → 迭代变量继承污染（容器级保守）
+            AstKind::ForOfStatement(fo) => {
                 let mut extra = Vec::new();
-                if let Some(chain) = self.eval(&fo.right, state, &mut extra) {
+                let facts = self.eval(&fo.right, state, &mut extra);
+                if !facts.is_empty() {
+                    let whole = collapse_to_whole(&facts);
                     if let ForStatementLeft::VariableDeclaration(vd) = &fo.left {
                         for decl in &vd.declarations {
-                            if let BindingPattern::BindingIdentifier(bi) = &decl.id {
-                                state.taint(bi.symbol_id(), chain.clone());
-                            }
+                            bind_pattern_facts(&decl.id, &whole, state);
                         }
                     }
                 }
@@ -142,13 +279,51 @@ impl<'a, 't> Analyzer<'a, 't> {
         }
     }
 
-    /// 回调函数体重放（v0 补齐④）：容器污染 → 回调参数继承 → 以派生态重放体内
-    /// 节点（体内传播/清洗/sink 全部复用 process_node 主逻辑）。体内对外层变量的
-    /// 赋值（`files.forEach(f => { acc = f })`）随派生态回流外层。
+    fn record_sink(
+        &mut self,
+        span: Span,
+        func: (String, String),
+        mut chain: Vec<PathEvent>,
+        offset: u32,
+    ) {
+        chain.push(event_owned(EventKind::Sink, &func.0, &func.1, offset));
+        if !self.hits.iter().any(|h| h.span.start == span.start) {
+            self.hits.push(SinkHit {
+                span,
+                func,
+                events: chain,
+            });
+        }
+    }
+
+    fn sink_facts(
+        &mut self,
+        arg: &'a Expression<'a>,
+        state: &mut BlockState,
+        events: &mut Vec<PathEvent>,
+    ) -> TaintValue {
+        let facts = self.eval(arg, state, events);
+        if !self.tables.options_url_keys {
+            return facts;
+        }
+        facts
+            .into_iter()
+            .filter(|fact| {
+                fact.path.is_whole()
+                    || fact
+                        .path
+                        .0
+                        .first()
+                        .is_some_and(|seg| URL_KEYS.contains(&seg.as_str()))
+            })
+            .collect()
+    }
+
+    /// 回调函数体重放：容器污染 → 回调参数继承 → 以派生态重放体内节点。
     fn replay_callback_body(
         &mut self,
         cb: &'a Expression<'a>,
-        chain: Vec<PathEvent>,
+        facts: &[TaintFact],
         state: &mut BlockState,
     ) {
         let (params, body_span) = match cb {
@@ -159,108 +334,204 @@ impl<'a, 't> Analyzer<'a, 't> {
             },
             _ => return,
         };
-        // 参数继承（含解构参数/rest）：写入当前块状态——若 CFG 将函数体内联于
-        // 同块则后续节点自然生效；独立流场景由下方派生态重放兜底
         for p in &params.items {
-            self.taint_binding_pattern(&p.pattern, &chain, state);
+            bind_pattern_facts(&p.pattern, facts, state);
         }
         if let Some(rest) = &params.rest {
-            self.taint_binding_pattern(&rest.rest.argument, &chain, state);
+            bind_pattern_facts(&rest.rest.argument, facts, state);
         }
-        // 派生态 = 外层污染 + 回调参数；重放函数体内全部节点（AST pre-order ≈ 源码序）
         let mut inner = state.clone();
-        let body_ids: Vec<u32> = self
-            .ctx
-            .semantic()
-            .nodes()
-            .iter_enumerated()
-            .filter(|(_, node)| {
-                let s = node.kind().span();
-                s.start >= body_span.start && s.end <= body_span.end
-            })
-            .map(|(nid, _)| nid.index() as u32)
-            .collect();
-        for nid in body_ids {
+        for nid in self.ctx.nodes_in_span(body_span) {
             self.process_node(nid, &mut inner);
         }
-        // 回流：体内新污染的符号（外层闭包变量赋值形态）合并回外层状态
-        for sym in &inner.syms {
-            if !state.syms.contains(sym) {
-                if let Some(ch) = inner.chain_of(*sym) {
-                    state.taint(*sym, ch.clone());
+        state.merge_from(&inner);
+    }
+
+    /// 局部函数一层重放：参数←实参污点，执行体内节点（副作用 sink/外层赋值），返回返回污点。
+    fn apply_local_function_call(
+        &mut self,
+        call: &'a CallExpression<'a>,
+        state: &mut BlockState,
+        events: &mut Vec<PathEvent>,
+    ) -> TaintValue {
+        if self.call_depth >= 1 {
+            return Vec::new(); // 仅同文件一层；递归/嵌套调用截断
+        }
+        let Expression::Identifier(callee) = &call.callee else {
+            return Vec::new();
+        };
+        let Some(sym) = self.sym_of_ref(callee.reference_id()) else {
+            return Vec::new();
+        };
+        let Some(fn_node) = self.local_fns.node_of(sym) else {
+            return Vec::new();
+        };
+        // 同一 CFG 块内父表达式 eval 与该 CallExpression 节点都会触达局部调用；
+        // 仅首次执行（跨 worklist 迭代由 begin_block 重置，参数污点增长后仍可重算）。
+        if self.call_depth == 0 && !self.processed_local_calls.insert(call.span.start) {
+            return Vec::new();
+        }
+
+        let mut arg_values: Vec<TaintValue> = Vec::new();
+        for arg in &call.arguments {
+            match arg {
+                oxc_ast::ast::Argument::SpreadElement(sp) => {
+                    let facts = self.eval(&sp.argument, state, events);
+                    arg_values.push(collapse_to_whole(&facts));
+                }
+                _ => {
+                    if let Some(expr) = arg.as_expression() {
+                        arg_values.push(self.eval(expr, state, events));
+                    } else {
+                        arg_values.push(Vec::new());
+                    }
                 }
             }
         }
+
+        let (params, body_span, expr_body) = match self.ctx.kind_of(fn_node) {
+            AstKind::Function(func) => {
+                let Some(body) = &func.body else {
+                    return Vec::new();
+                };
+                (&func.params, body.span, None)
+            }
+            AstKind::ArrowFunctionExpression(arrow) => {
+                if let Some(expr) = arrow.body.as_expression() {
+                    (&arrow.params, expr.span(), Some(expr))
+                } else if let ArrowFunctionBody::FunctionBody(body) = &arrow.body {
+                    (&arrow.params, body.span, None)
+                } else {
+                    return Vec::new();
+                }
+            }
+            _ => return Vec::new(),
+        };
+
+        let mut inner = state.clone();
+        let mut local_symbols: BTreeSet<u32> = BTreeSet::new();
+        for item in &params.items {
+            clear_pattern_symbols(&item.pattern, &mut inner, &mut local_symbols);
+        }
+        if let Some(rest) = &params.rest {
+            clear_pattern_symbols(&rest.rest.argument, &mut inner, &mut local_symbols);
+        }
+        for nid in self.ctx.nodes_in_span(body_span) {
+            if let AstKind::BindingIdentifier(bi) = self.ctx.kind_of(nid) {
+                if let Some(local) = bi.symbol_id.get() {
+                    inner.clear_symbol(local);
+                    local_symbols.insert(local.index() as u32);
+                }
+            }
+        }
+
+        for (idx, item) in params.items.iter().enumerate() {
+            let facts = arg_values.get(idx).cloned().unwrap_or_default();
+            bind_pattern_facts(&item.pattern, &facts, &mut inner);
+        }
+        if let Some(rest) = &params.rest {
+            let facts = if arg_values.len() > params.items.len() {
+                collapse_to_whole(
+                    &arg_values[params.items.len()..]
+                        .iter()
+                        .flatten()
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                )
+            } else {
+                Vec::new()
+            };
+            bind_pattern_facts(&rest.rest.argument, &facts, &mut inner);
+        }
+
+        self.call_depth += 1;
+        let mut returned: TaintValue = Vec::new();
+        let mut body_events: Vec<PathEvent> = Vec::new();
+        if let Some(expr) = expr_body {
+            for nid in self.ctx.nodes_in_span(body_span) {
+                self.process_node(nid, &mut inner);
+            }
+            returned = self.eval(expr, &mut inner, &mut body_events);
+        } else {
+            for nid in self.ctx.nodes_in_span(body_span) {
+                if let AstKind::ReturnStatement(ret) = self.ctx.kind_of(nid) {
+                    if let Some(arg) = &ret.argument {
+                        returned.extend(self.eval(arg, &mut inner, &mut body_events));
+                    }
+                } else {
+                    self.process_node(nid, &mut inner);
+                }
+            }
+        }
+        self.call_depth -= 1;
+        if !body_events.is_empty() {
+            for fact in &mut returned {
+                fact.chain.extend(body_events.clone());
+            }
+        }
+
+        state.merge_excluding(&inner, &local_symbols);
+        normalize_facts(returned)
     }
 
-    /// 表达式临时污染判定：Some(chain) = 污染（chain 为到该表达式的证据链）。
-    /// sanitizer 事件即使最终清洗（返回 None）也会记入 events——混合实参
-    /// `join(tainted, basename(x))` 的报告链能看到「已尝试清洗」的痕迹。
+    /// 表达式污点求值（O1b：返回字段敏感污染值；空 Vec = 清洁）。
     fn eval(
-        &self,
+        &mut self,
         expr: &'a Expression<'a>,
-        state: &BlockState,
+        state: &mut BlockState,
         events: &mut Vec<PathEvent>,
-    ) -> Option<Vec<PathEvent>> {
+    ) -> TaintValue {
         match expr {
-            // TS 类型语法包装剥离（M3）：`query.to as string` / `x!` / `(x)` 不改变值语义，
-            // 污点穿透——juice-shop redirect 埋洞实参是 `query.to as string` 形态
+            // TS 类型语法包装剥离（M3）：`query.to as string` / `x!` / `(x)` 不改变值语义
             Expression::TSAsExpression(t) => self.eval(&t.expression, state, events),
             Expression::TSSatisfiesExpression(t) => self.eval(&t.expression, state, events),
             Expression::TSNonNullExpression(t) => self.eval(&t.expression, state, events),
             Expression::TSInstantiationExpression(t) => self.eval(&t.expression, state, events),
             Expression::ParenthesizedExpression(p) => self.eval(&p.expression, state, events),
             Expression::Identifier(ident) => {
-                let sid = self.sym_of_ref(ident.reference_id())?;
-                state.chain_of(sid).cloned().or_else(|| {
-                    // 污染但无链（跨块合并裁剪）——占位链保证报告仍可发
-                    state.syms.contains(&sid).then(Vec::new)
-                })
+                let Some(sid) = self.sym_of_ref(ident.reference_id()) else {
+                    return Vec::new();
+                };
+                state.facts_of(sid)
             }
             Expression::CallExpression(call) => {
-                let target = resolve_call_target(self.ctx, &self.framework, &call.callee)?;
-                let (obj, func) = TaintTables::resolved_display(&target);
-                match self.tables.resolved_kind(&target) {
-                    Some(EventKind::Source) => {
-                        // source 事件只进返回链（链头）。
-                        // ⚠️ 不做「readdir 实参字面量 → 非 source」优化（M2.7 曾试，
-                        // 已撤回）：uploads/tmp 等目录名常量但内容用户可控的真洞
-                        // 会被漏报——静态上无法区分静态目录与动态内容目录，
-                        // vulnCodeFixes 类误报是 readdir-source 保守近似的固有代价
-                        Some(vec![event_owned(
-                            EventKind::Source,
-                            &obj,
-                            &func,
-                            call.span.start,
-                        )])
-                    }
-                    Some(EventKind::Propagation) => {
-                        let mut merged: Option<Vec<PathEvent>> = None;
-                        for a in &call.arguments {
-                            if let Some(e) = a.as_expression() {
-                                if let Some(chain) = self.eval(e, state, events) {
-                                    merged.get_or_insert_with(Vec::new).extend(chain);
+                if let Some(target) = resolve_call_target(self.ctx, self.framework, &call.callee) {
+                    let (obj, func) = TaintTables::resolved_display(&target);
+                    match self.tables.resolved_kind(&target) {
+                        Some(EventKind::Source) => {
+                            vec![TaintFact::whole(vec![event_owned(
+                                EventKind::Source,
+                                &obj,
+                                &func,
+                                call.span.start,
+                            )])]
+                        }
+                        Some(EventKind::Propagation) => {
+                            let mut merged: TaintValue = Vec::new();
+                            for a in &call.arguments {
+                                if let Some(e) = a.as_expression() {
+                                    merged.extend(self.eval(e, state, events));
                                 }
                             }
-                        }
-                        // 传播事件只进返回链（不写共享 events——sink 侧合并会重复）
-                        merged.map(|mut chain| {
+                            if merged.is_empty() {
+                                return Vec::new();
+                            }
+                            let mut chain = merge_fact_chains(&merged).unwrap_or_default();
                             chain.push(event_owned(
                                 EventKind::Propagation,
                                 &obj,
                                 &func,
                                 call.span.start,
                             ));
-                            chain
-                        })
-                    }
-                    Some(EventKind::Sanitizer) => {
-                        // 实参污染才记 sanitizer 事件（清洗动作发生在污染流上）
-                        let tainted = call.arguments.first().and_then(|a| {
-                            a.as_expression().and_then(|e| {
+                            vec![TaintFact::whole(chain)]
+                        }
+                        Some(EventKind::Sanitizer) => {
+                            if let Some(arg) =
+                                call.arguments.first().and_then(|a| a.as_expression())
+                            {
                                 let mut probe = Vec::new();
-                                let r = self.eval(e, state, &mut probe);
-                                if r.is_some() {
+                                let facts = self.eval(arg, state, &mut probe);
+                                if !facts.is_empty() {
                                     events.push(event_owned(
                                         EventKind::Sanitizer,
                                         &obj,
@@ -268,112 +539,284 @@ impl<'a, 't> Analyzer<'a, 't> {
                                         call.span.start,
                                     ));
                                 }
-                                r
-                            })
-                        });
-                        let _ = tainted; // basename 结果恒洁净
-                        None
+                            }
+                            Vec::new()
+                        }
+                        _ => Vec::new(),
                     }
-                    _ => None,
+                } else {
+                    self.apply_local_function_call(call, state, events)
                 }
             }
-            // 成员表达式形态 source：作用域校验后的请求字段/上下文链（O1a）
-            Expression::StaticMemberExpression(_) => {
+            Expression::NewExpression(_) => Vec::new(),
+            // 成员表达式形态 source（O1a 作用域校验）或普通字段投影（O1b 字段敏感）
+            Expression::StaticMemberExpression(m) => {
                 if let Some((obj, func)) =
-                    resolve_member_source(self.ctx, &self.framework, expr, self.tables)
+                    resolve_member_source(self.ctx, self.framework, expr, self.tables)
                 {
-                    return Some(vec![event_owned(
+                    return vec![TaintFact::whole(vec![event_owned(
                         EventKind::Source,
                         &obj,
                         &func,
-                        oxc_span::GetSpan::span(expr).start,
-                    )]);
+                        expr.span().start,
+                    )])];
                 }
-                None
+                let base = self.eval(&m.object, state, events);
+                project_member(&base, m.property.name.as_str())
             }
-            // files[i]：索引访问继承容器污染
-            Expression::ComputedMemberExpression(m) => self.eval(&m.object, state, events),
-            // options 对象形态（v0 补齐③，no-ssrf 复核清单项）：任一 URL 语义键
-            // （url/uri/baseURL/hostname）的 value 污染 → 整个对象视为污染
+            // 动态索引访问 files[i]：容器污染保守继承（动态键默认保守）
+            Expression::ComputedMemberExpression(m) => {
+                let base = self.eval(&m.object, state, events);
+                collapse_to_whole(&base)
+            }
+            // 对象字面量：字段敏感事实（前缀字段键）；URL_KEYS 键保留 options-object 传播事件
             Expression::ObjectExpression(obj) => {
+                let mut facts: TaintValue = Vec::new();
                 for prop in &obj.properties {
-                    let ObjectPropertyKind::ObjectProperty(p) = prop else {
-                        continue;
-                    };
-                    let is_url_key = p
-                        .key
-                        .static_name()
-                        .is_some_and(|name| URL_KEYS.contains(&name.as_ref()));
-                    if is_url_key {
-                        if let Some(mut chain) = self.eval(&p.value, state, events) {
-                            chain.push(PathEvent {
-                                kind: "propagation",
-                                node: "options-object".into(),
-                                offset: obj.span.start,
-                                line: 0,
-                                column: 0,
-                            });
-                            return Some(chain);
+                    match prop {
+                        ObjectPropertyKind::ObjectProperty(p) => {
+                            if p.computed {
+                                let value = self.eval(&p.value, state, events);
+                                if !value.is_empty() {
+                                    facts.extend(collapse_to_whole(&value));
+                                }
+                                continue;
+                            }
+                            let Some(key) = p.key.static_name() else {
+                                continue;
+                            };
+                            let value = self.eval(&p.value, state, events);
+                            if value.is_empty() {
+                                continue;
+                            }
+                            let is_url_key = URL_KEYS.contains(&key.as_ref());
+                            for mut fact in value {
+                                fact.path = fact.path.prefixed(&key);
+                                if is_url_key {
+                                    fact.chain.push(PathEvent {
+                                        kind: "propagation",
+                                        node: "options-object".into(),
+                                        offset: obj.span.start,
+                                        line: 0,
+                                        column: 0,
+                                    });
+                                }
+                                facts.push(fact);
+                            }
+                        }
+                        ObjectPropertyKind::SpreadProperty(sp) => {
+                            let value = self.eval(&sp.argument, state, events);
+                            facts.extend(value);
                         }
                     }
                 }
-                None
+                normalize_facts(facts)
             }
-            // `${dir}/${f}`——模板串传播点记入证据链（平台研判依赖传播节点）
+            // JSX 属性/子表达式传播（O1b）
+            Expression::JSXElement(el) => self.eval_jsx_element(el, state, events),
+            Expression::JSXFragment(fragment) => self.eval_jsx_fragment(fragment, state, events),
+            // `${dir}/${f}`——模板串传播点记入证据链
             Expression::TemplateLiteral(t) => {
-                // 锚定清洁（anchored_concat_clean）：`/user/${id}` 首静态段锚定路径
                 if self.tables.anchored_concat_clean && TaintTables::is_anchored_prefix(expr) {
-                    return None;
+                    return Vec::new();
                 }
-                let mut merged: Option<Vec<PathEvent>> = None;
+                let mut merged: TaintValue = Vec::new();
                 for e in &t.expressions {
-                    if let Some(chain) = self.eval(e, state, events) {
-                        merged.get_or_insert_with(Vec::new).extend(chain);
-                    }
+                    merged.extend(self.eval(e, state, events));
                 }
-                merged.map(|mut chain| {
-                    chain.push(PathEvent {
-                        kind: "propagation",
-                        node: "template-literal".into(),
-                        offset: t.span.start,
-                        line: 0,
-                        column: 0,
-                    });
-                    chain
-                })
+                if merged.is_empty() {
+                    return Vec::new();
+                }
+                let mut chain = merge_fact_chains(&merged).unwrap_or_default();
+                chain.push(PathEvent {
+                    kind: "propagation",
+                    node: "template-literal".into(),
+                    offset: t.span.start,
+                    line: 0,
+                    column: 0,
+                });
+                vec![TaintFact::whole(chain)]
             }
             // dir + '/' + f——字符串拼接传播点
             Expression::BinaryExpression(b) => {
-                // 锚定清洁（anchored_concat_clean）：`'/user/' + id` 左字面量锚定路径
                 if self.tables.anchored_concat_clean && TaintTables::is_anchored_prefix(&b.left) {
-                    return None;
+                    return Vec::new();
                 }
                 let l = self.eval(&b.left, state, events);
                 let r = self.eval(&b.right, state, events);
-                let mut merged = match (l, r) {
-                    (Some(mut a), Some(b)) => {
-                        a.extend(b);
-                        Some(a)
-                    }
-                    (Some(a), None) | (None, Some(a)) => Some(a),
-                    (None, None) => None,
-                };
-                if let Some(chain) = &mut merged {
-                    chain.push(PathEvent {
-                        kind: "propagation",
-                        node: "concat".into(),
-                        offset: b.span.start,
-                        line: 0,
-                        column: 0,
-                    });
+                let mut merged: TaintValue = Vec::new();
+                merged.extend(l);
+                merged.extend(r);
+                if merged.is_empty() {
+                    return Vec::new();
                 }
-                merged
+                let mut chain = merge_fact_chains(&merged).unwrap_or_default();
+                chain.push(PathEvent {
+                    kind: "propagation",
+                    node: "concat".into(),
+                    offset: b.span.start,
+                    line: 0,
+                    column: 0,
+                });
+                vec![TaintFact::whole(chain)]
             }
-            _ => None,
+            Expression::LogicalExpression(l) => {
+                let mut facts = self.eval(&l.left, state, events);
+                facts.extend(self.eval(&l.right, state, events));
+                normalize_facts(facts)
+            }
+            Expression::ConditionalExpression(c) => {
+                let mut facts = self.eval(&c.consequent, state, events);
+                facts.extend(self.eval(&c.alternate, state, events));
+                normalize_facts(facts)
+            }
+            _ => Vec::new(),
         }
     }
 
-    fn kind(&self, node_idx: u32) -> oxc_ast::AstKind<'a> {
+    fn eval_jsx_expression(
+        &mut self,
+        expr: &'a JSXExpression<'a>,
+        state: &mut BlockState,
+        events: &mut Vec<PathEvent>,
+    ) -> TaintValue {
+        match expr.as_expression() {
+            Some(inner) => self.eval(inner, state, events),
+            None => Vec::new(),
+        }
+    }
+
+    fn eval_jsx_expression_container(
+        &mut self,
+        container: &'a JSXExpressionContainer<'a>,
+        state: &mut BlockState,
+        events: &mut Vec<PathEvent>,
+    ) -> TaintValue {
+        self.eval_jsx_expression(&container.expression, state, events)
+    }
+
+    fn eval_jsx_attribute_value(
+        &mut self,
+        value: &'a JSXAttributeValue<'a>,
+        state: &mut BlockState,
+        events: &mut Vec<PathEvent>,
+    ) -> TaintValue {
+        match value {
+            JSXAttributeValue::ExpressionContainer(container) => {
+                self.eval_jsx_expression_container(container, state, events)
+            }
+            JSXAttributeValue::Element(el) => self.eval_jsx_element(el, state, events),
+            JSXAttributeValue::Fragment(fragment) => {
+                self.eval_jsx_fragment(fragment, state, events)
+            }
+            JSXAttributeValue::StringLiteral(_) => Vec::new(),
+        }
+    }
+
+    fn eval_jsx_element(
+        &mut self,
+        el: &'a JSXElement<'a>,
+        state: &mut BlockState,
+        events: &mut Vec<PathEvent>,
+    ) -> TaintValue {
+        let mut facts: TaintValue = Vec::new();
+        for attr in &el.opening_element.attributes {
+            match attr {
+                JSXAttributeItem::Attribute(attr) => {
+                    if let Some(value) = &attr.value {
+                        facts.extend(self.eval_jsx_attribute_value(value, state, events));
+                    }
+                }
+                JSXAttributeItem::SpreadAttribute(sp) => {
+                    facts.extend(self.eval(&sp.argument, state, events));
+                }
+            }
+        }
+        for child in &el.children {
+            match child {
+                JSXChild::ExpressionContainer(container) => {
+                    facts.extend(self.eval_jsx_expression_container(container, state, events));
+                }
+                JSXChild::Element(el) => facts.extend(self.eval_jsx_element(el, state, events)),
+                JSXChild::Fragment(fragment) => {
+                    facts.extend(self.eval_jsx_fragment(fragment, state, events));
+                }
+                JSXChild::Spread(spread) => {
+                    facts.extend(self.eval(&spread.expression, state, events));
+                }
+                JSXChild::Text(_) => {}
+            }
+        }
+        collapse_to_whole(&normalize_facts(facts))
+    }
+
+    fn eval_jsx_fragment(
+        &mut self,
+        fragment: &'a JSXFragment<'a>,
+        state: &mut BlockState,
+        events: &mut Vec<PathEvent>,
+    ) -> TaintValue {
+        let mut facts: TaintValue = Vec::new();
+        for child in &fragment.children {
+            match child {
+                JSXChild::ExpressionContainer(container) => {
+                    facts.extend(self.eval_jsx_expression_container(container, state, events));
+                }
+                JSXChild::Element(el) => facts.extend(self.eval_jsx_element(el, state, events)),
+                JSXChild::Fragment(child) => {
+                    facts.extend(self.eval_jsx_fragment(child, state, events));
+                }
+                JSXChild::Spread(spread) => {
+                    facts.extend(self.eval(&spread.expression, state, events));
+                }
+                JSXChild::Text(_) => {}
+            }
+        }
+        collapse_to_whole(&normalize_facts(facts))
+    }
+
+    fn eval_jsx_sink_value(
+        &mut self,
+        attr: &'a JSXAttribute,
+        name: &str,
+        state: &mut BlockState,
+        events: &mut Vec<PathEvent>,
+    ) -> TaintValue {
+        let Some(value) = &attr.value else {
+            return Vec::new();
+        };
+        let facts = match value {
+            JSXAttributeValue::ExpressionContainer(container) => {
+                let mut facts = self.eval_jsx_expression_container(container, state, events);
+                if name == "dangerouslySetInnerHTML" {
+                    facts = project_member(&facts, "__html");
+                }
+                facts
+            }
+            JSXAttributeValue::Element(el) => self.eval_jsx_element(el, state, events),
+            JSXAttributeValue::Fragment(fragment) => {
+                self.eval_jsx_fragment(fragment, state, events)
+            }
+            JSXAttributeValue::StringLiteral(_) => Vec::new(),
+        };
+        if self.tables.options_url_keys {
+            facts
+                .into_iter()
+                .filter(|fact| {
+                    fact.path.is_whole()
+                        || fact
+                            .path
+                            .0
+                            .first()
+                            .is_some_and(|seg| URL_KEYS.contains(&seg.as_str()))
+                })
+                .collect()
+        } else {
+            facts
+        }
+    }
+
+    fn kind(&self, node_idx: u32) -> AstKind<'a> {
         self.ctx.kind_of(node_idx)
     }
 

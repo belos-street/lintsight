@@ -14,6 +14,7 @@ use oxc_ast::ast::{
 };
 use oxc_ast::AstKind;
 use oxc_semantic::Semantic;
+use oxc_span::GetSpan;
 use oxc_syntax::symbol::SymbolId;
 
 use crate::analysis::arch;
@@ -383,11 +384,158 @@ fn collect_param_pattern(
     }
 }
 
+/// 请求作用域解构语义名（框架字段集合；仅解构参数角色使用）
+const REQUEST_SCOPE_NAMES: &[&str] = &["query", "body", "params", "headers", "cookies"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameworkRole {
+    Request,
+    Response,
+    Context,
+    RequestField,
+}
+
+impl FrameworkRole {
+    pub(crate) fn aliases(self) -> &'static [&'static str] {
+        match self {
+            FrameworkRole::Request => &["req", "request"],
+            FrameworkRole::Response => &["res", "response"],
+            FrameworkRole::Context => &["ctx", "c"],
+            FrameworkRole::RequestField => &[],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParamBinding {
+    pub symbol: SymbolId,
+    pub role: FrameworkRole,
+    pub member_path: Vec<String>,
+}
+
+/// 框架参数角色索引（构建期一次生成，随 FileContext 复用，避免每条 taint 规则重建）
+#[derive(Debug, Default)]
+pub struct FrameworkIndex {
+    params: BTreeMap<u32, ParamBinding>,
+}
+
+impl FrameworkIndex {
+    fn build(params: &BTreeMap<u32, ParamDecl>, semantic: &Semantic<'_>) -> Self {
+        let mut bindings = BTreeMap::new();
+        for (key, decl) in params {
+            if let Some(role) = classify_role(decl, semantic) {
+                bindings.insert(
+                    *key,
+                    ParamBinding {
+                        symbol: decl.symbol,
+                        role,
+                        member_path: decl.pattern_path.clone(),
+                    },
+                );
+            }
+        }
+        Self { params: bindings }
+    }
+
+    pub(crate) fn binding_of(&self, sym: SymbolId) -> Option<&ParamBinding> {
+        self.params.get(&(sym.index() as u32))
+    }
+}
+
+fn classify_role(decl: &ParamDecl, semantic: &Semantic<'_>) -> Option<FrameworkRole> {
+    if decl.is_rest {
+        return None;
+    }
+    if !decl.pattern_path.is_empty() {
+        let first = decl.pattern_path.first()?;
+        if REQUEST_SCOPE_NAMES.contains(&first.as_str()) {
+            return Some(FrameworkRole::RequestField);
+        }
+        return None;
+    }
+    // 可识别类型注解优先；未识别/缺省时按参数名集合回退（含 req: any 等常见写法）。
+    if let Some(type_name) = decl.type_name.as_deref() {
+        match type_name {
+            "Request" => return Some(FrameworkRole::Request),
+            "Response" => return Some(FrameworkRole::Response),
+            "Context" => return Some(FrameworkRole::Context),
+            _ => {}
+        }
+    }
+    let name = semantic.scoping().symbol_name(decl.symbol);
+    match name {
+        "req" | "request" => Some(FrameworkRole::Request),
+        "res" | "response" => Some(FrameworkRole::Response),
+        "ctx" | "c" => Some(FrameworkRole::Context),
+        _ => None,
+    }
+}
+
+/// 同文件局部函数索引（O1b 局部函数摘要/一层调用重放）：符号 → 函数 AST 节点 index。
+#[derive(Debug, Default)]
+pub struct LocalFunctionIndex {
+    nodes: BTreeMap<u32, u32>,
+}
+
+impl LocalFunctionIndex {
+    fn build(semantic: &Semantic<'_>) -> Self {
+        let mut by_span: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+        let mut nodes: BTreeMap<u32, u32> = BTreeMap::new();
+        for (nid, node) in semantic.nodes().iter_enumerated() {
+            let idx = nid.index() as u32;
+            match node.kind() {
+                AstKind::Function(func) => {
+                    if let Some(id) = &func.id {
+                        if let Some(sym) = id.symbol_id.get() {
+                            nodes.insert(sym.index() as u32, idx);
+                        }
+                    }
+                    by_span.insert((func.span.start, func.span.end), idx);
+                }
+                AstKind::ArrowFunctionExpression(arrow) => {
+                    by_span.insert((arrow.span.start, arrow.span.end), idx);
+                }
+                _ => {}
+            }
+        }
+        for (_, node) in semantic.nodes().iter_enumerated() {
+            let AstKind::VariableDeclarator(vd) = node.kind() else {
+                continue;
+            };
+            let Some(init) = &vd.init else {
+                continue;
+            };
+            if !matches!(
+                init,
+                Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
+            ) {
+                continue;
+            }
+            let span = init.span();
+            let Some(&fn_idx) = by_span.get(&(span.start, span.end)) else {
+                continue;
+            };
+            if let BindingPattern::BindingIdentifier(bi) = &vd.id {
+                if let Some(sym) = bi.symbol_id.get() {
+                    nodes.insert(sym.index() as u32, fn_idx);
+                }
+            }
+        }
+        Self { nodes }
+    }
+
+    pub(crate) fn node_of(&self, sym: SymbolId) -> Option<u32> {
+        self.nodes.get(&(sym.index() as u32)).copied()
+    }
+}
+
 #[derive(Default)]
 pub struct BindingIndex {
     imports: BTreeMap<u32, ImportBinding>,
     reexports: Vec<ReExportBinding>,
     params: BTreeMap<u32, ParamDecl>,
+    framework: FrameworkIndex,
+    local_fns: LocalFunctionIndex,
 }
 
 impl BindingIndex {
@@ -483,6 +631,8 @@ impl BindingIndex {
                 _ => {}
             }
         }
+        index.framework = FrameworkIndex::build(&index.params, semantic);
+        index.local_fns = LocalFunctionIndex::build(semantic);
         index
     }
 
@@ -500,6 +650,14 @@ impl BindingIndex {
 
     pub(crate) fn reexports(&self) -> &[ReExportBinding] {
         &self.reexports
+    }
+
+    pub(crate) fn framework(&self) -> &FrameworkIndex {
+        &self.framework
+    }
+
+    pub(crate) fn local_functions(&self) -> &LocalFunctionIndex {
+        &self.local_fns
     }
 }
 

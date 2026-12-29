@@ -26,8 +26,8 @@ export interface RegistryEntry {
   /** 缺省严重级（SARIF defaultConfiguration.level）；JS 条目 = 插件 meta.severity */
   defaultSeverity: DefaultSeverity
   /** M2 双报消解（design-m2 §4.4）：本规则（engine 数据流版）命中时，
-   * 同文件同行被列出的 JS 语法级规则诊断在合并层抑制。
-   * 仅 owner=lintsight-engine 条目使用；目标必须是在册 lintsight-js 规则。 */
+   * 同文件同行被列出的规则诊断在合并层抑制（支持 engine→JS 语法版与 engine→engine）。
+   * 仅 owner=lintsight-engine 条目使用；目标必须是在册 lintsight-js / lintsight-engine 规则。 */
   supersedes?: string[]
 }
 
@@ -376,6 +376,30 @@ export const registry: RegistryEntry[] = [
     confidence: 'medium',
     description: '外部可控 URL 未精确匹配校验即进入重定向（开放重定向/钓鱼）',
     defaultSeverity: 'warning'
+  },
+  {
+    ruleId: 'lintsight-engine/no-html-injection',
+    owner: 'lintsight-engine',
+    detection: 'taint',
+    status: 'active',
+    // O1b：绑定感知数据流版（DOM/React 明确 HTML sink；服务端响应 sink 待独立框架模型）
+    confidence: 'medium',
+    description: '外部可控输入未 HTML 清洗抵达 DOM/React HTML sink（CWE-79）',
+    defaultSeverity: 'error',
+    // DOM innerHTML/outerHTML 赋值与 M1 语法版重叠 → 同位置抑制
+    supersedes: ['lintsight/no-innerhtml-assignment']
+  },
+  {
+    ruleId: 'lintsight-engine/no-code-injection',
+    owner: 'lintsight-engine',
+    detection: 'taint',
+    status: 'active',
+    // O1b：数据流版；与语法版 no-eval 同位置重叠 → engine→engine 消解
+    confidence: 'medium',
+    description:
+      '外部可控输入抵达 eval/Function/vm 动态代码执行 sink（CWE-94/95）',
+    defaultSeverity: 'error',
+    supersedes: ['lintsight-engine/no-eval']
   }
 ]
 

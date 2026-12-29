@@ -28,7 +28,7 @@ pub(crate) const OPEN_REDIRECT_TABLES: TaintTables = TaintTables {
         ("ctx", "request"),
     ],
     propagators: &[],
-    sanitizers: &[],
+    sanitizers: &[("", "parseInt"), ("", "parseFloat"), ("", "Number")],
     sinks: &[
         ("res", "redirect"),
         ("response", "redirect"),
@@ -39,8 +39,9 @@ pub(crate) const OPEN_REDIRECT_TABLES: TaintTables = TaintTables {
     ],
     sink_arg_index: 0,
     anchored_concat_clean: true,
-    global_calls: &[],
+    global_calls: &["parseInt", "parseFloat", "Number"],
     global_objects: &[],
+    options_url_keys: false,
 };
 
 /// no-open-redirect：用户可控 URL 直达重定向 sink。
