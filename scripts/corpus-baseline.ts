@@ -32,7 +32,7 @@ async function main() {
   const save = process.argv.includes('--save')
   await syncAll()
 
-  const result = await runPipeline(['corpus/repos'], {
+  const result = await runPipeline(['corpus/repos', 'corpus/react-sample'], {
     cwd: ROOT,
     logLevel: 'error',
     cache: false // 基线必须冷扫：与缓存命中路径解耦
