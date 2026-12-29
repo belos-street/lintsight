@@ -1,8 +1,8 @@
 {
-  "meanMs": 207,
-  "engineMeanMs": 8,
+  "meanMs": 242,
+  "engineMeanMs": 13,
   "lines": 10700,
   "files": 100,
-  "commit": "5136929",
-  "date": "2026-10-05"
+  "commit": "6683f92",
+  "date": "2026-12-29"
 }
