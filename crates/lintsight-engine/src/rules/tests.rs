@@ -57,16 +57,18 @@ fn detects_destructured_query_to_redirect() {
 #[test]
 fn detects_member_source_redirect() {
     // req.query.to 直达形态（member_sources 命中，无需回退）
-    let hits = redirect_hits("res.redirect(req.query.to)\n");
+    let hits = redirect_hits("function handler(req, res) {\n  res.redirect(req.query.to)\n}\n");
     assert_eq!(hits.len(), 1);
 }
 
 #[test]
 fn redirect_ignores_literal_and_sanitized() {
     // 字面量目标（静态配置跳转）不报
-    assert!(redirect_hits("res.redirect('/profile')\n").is_empty());
+    assert!(
+        redirect_hits("function handler(req, res) {\n  res.redirect('/profile')\n}\n").is_empty()
+    );
     // 未污染变量不报
-    assert!(redirect_hits("res.redirect(url)\n").is_empty());
+    assert!(redirect_hits("function handler(req, res) {\n  res.redirect(url)\n}\n").is_empty());
 }
 
 #[test]
@@ -74,15 +76,20 @@ fn redirect_ignores_anchored_concat() {
     // M3 误报分析反哺（express mvc 实况）：字面量前缀锚定拼接无法逃逸为站外
     // URL（`//evil.com` 拼进 `/user/` 前缀后仍是相对路径）→ 非开放重定向
     assert!(
-        redirect_hits("res.redirect('/user/' + id)\n").is_empty(),
+        redirect_hits("function handler(req, res) {\n  res.redirect('/user/' + id)\n}\n")
+            .is_empty(),
         "字面量前缀锚定 concat 清洁"
     );
     assert!(
-        redirect_hits("res.redirect(`/user/${id}`)\n").is_empty(),
+        redirect_hits("function handler(req, res) {\n  res.redirect(`/user/${id}`)\n}\n")
+            .is_empty(),
         "模板串首段锚定清洁"
     );
     // 对照：整段可变量仍报（锚定语义只豁免拼接形态）
-    assert_eq!(redirect_hits("res.redirect(req.query.url)\n").len(), 1);
+    assert_eq!(
+        redirect_hits("function handler(req, res) {\n  res.redirect(req.query.url)\n}\n").len(),
+        1
+    );
 }
 
 #[test]
@@ -90,7 +97,9 @@ fn redirect_reports_escapable_prefix_concat() {
     // M3 review 发现 ①②：锚定前缀可逃逸形态不得豁免——
     // `/`+`/evil.com` = 协议相对 URL；`''`/`' '` 前缀等于未锚定（URL 解析剥前导空白）。
     for prefix in ["/", "//", "", " "] {
-        let src = format!("res.redirect('{prefix}' + req.query.to)\n");
+        let src = format!(
+            "function handler(req, res) {{\n  res.redirect('{prefix}' + req.query.to)\n}}\n"
+        );
         assert_eq!(
             redirect_hits(&src).len(),
             1,
@@ -99,7 +108,9 @@ fn redirect_reports_escapable_prefix_concat() {
     }
     // 模板串首静态段同判据（两分支防护对齐）
     for prefix in ["/", "//", "", " "] {
-        let src = format!("res.redirect(`{prefix}${{req.query.to}}`)\n");
+        let src = format!(
+            "function handler(req, res) {{\n  res.redirect(`{prefix}${{req.query.to}}`)\n}}\n"
+        );
         assert_eq!(
             redirect_hits(&src).len(),
             1,
@@ -150,6 +161,7 @@ fn path_events_carry_line_col() {
         "a.ts",
         READDIR_JOIN_READ,
         rules.as_slice(),
+        &[],
         false,
     );
     let chain: Vec<(u32, u32)> = out.diagnostics[0]
@@ -489,6 +501,460 @@ names.forEach((n) => fs.readFileSync(n))
         traversal_hits(src).is_empty(),
         "非污染容器不得驱动回调参数污点"
     );
+}
+
+// —— O1a 绑定感知解析（strict） ——
+
+fn command_events(source: &str) -> Vec<Vec<(String, String)>> {
+    let allocator = oxc_allocator::Allocator::default();
+    let mut out = Vec::new();
+    crate::context::with_context(&allocator, "a.ts", source, |ctx| {
+        for d in NoCommandInjection.check(ctx) {
+            out.push(
+                d.path_events
+                    .iter()
+                    .map(|e| (e.kind.to_string(), e.node.clone()))
+                    .collect(),
+            );
+        }
+    });
+    out
+}
+
+fn traversal_events(source: &str) -> Vec<Vec<(String, String)>> {
+    let allocator = oxc_allocator::Allocator::default();
+    let mut out = Vec::new();
+    crate::context::with_context(&allocator, "a.ts", source, |ctx| {
+        for d in NoPathTraversal.check(ctx) {
+            out.push(
+                d.path_events
+                    .iter()
+                    .map(|e| (e.kind.to_string(), e.node.clone()))
+                    .collect(),
+            );
+        }
+    });
+    out
+}
+
+#[test]
+fn detects_named_child_process_alias_and_canonical_event_node() {
+    let src = "\
+import { exec as run } from 'node:child_process'
+export function handler(req) {
+  run(req.query.cmd)
+}
+";
+    let events = command_events(src);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0][0], ("source".into(), "req.query".into()));
+    assert_eq!(
+        events[0].last().cloned(),
+        Some(("sink".into(), "child_process.exec".into()))
+    );
+}
+
+#[test]
+fn detects_named_fs_source_and_sink_and_canonical_event_nodes() {
+    let src = "\
+import { readdirSync as rd, readFileSync as rf } from 'node:fs'
+const files = rd('.')
+rf(files[0])
+";
+    let events = traversal_events(src);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0][0], ("source".into(), "fs.readdirSync".into()));
+    assert_eq!(
+        events[0].last().cloned(),
+        Some(("sink".into(), "fs.readFileSync".into()))
+    );
+}
+
+#[test]
+fn detects_require_destructured_fs_and_inside_function() {
+    let src = "\
+const { readdirSync: rd, readFileSync: rf } = require('fs')
+const files = rd('.')
+rf(files[0])
+";
+    assert_eq!(traversal_hits(src).len(), 1);
+
+    let src = "\
+export function load() {
+  const fs = require('node:fs')
+  const files = fs.readdirSync('.')
+  fs.readFileSync(files[0])
+}
+";
+    assert_eq!(traversal_hits(src).len(), 1);
+}
+
+#[test]
+fn detects_require_child_process_and_destructured_alias() {
+    let src = "\
+const cp = require('node:child_process')
+export function handler(req) {
+  cp.exec(req.query.cmd)
+}
+";
+    assert_eq!(injection_hits(src).len(), 1);
+
+    let src = "\
+const { exec: run } = require('node:child_process')
+export function handler(req) {
+  run(req.query.cmd)
+}
+";
+    let hits = injection_hits(src);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(
+        command_events(src)[0].last().unwrap().1,
+        "child_process.exec"
+    );
+}
+
+#[test]
+fn detects_named_path_propagator_and_sanitizer() {
+    let src = "\
+import { readdirSync, writeFileSync } from 'node:fs'
+import { join as pjoin } from 'node:path'
+const files = readdirSync('.')
+writeFileSync(pjoin('.', files[0]), 'x')
+";
+    assert_eq!(traversal_hits(src).len(), 1);
+
+    let src = "\
+import { readdirSync, readFileSync } from 'node:fs'
+import { basename as bn } from 'node:path'
+const files = readdirSync('.')
+readFileSync(bn(files[0]))
+";
+    assert!(traversal_hits(src).is_empty(), "命名导入 sanitizer 应生效");
+}
+
+#[test]
+fn detects_axios_named_default_require_and_direct_call() {
+    let named = "\
+import { get as axGet } from 'axios'
+export async function handler(req) {
+  return axGet(req.query.url)
+}
+";
+    assert_eq!(ssrf_hits(named).len(), 1);
+
+    let default_direct = "\
+import axios from 'axios'
+export async function handler(req) {
+  return axios(req.query.url)
+}
+";
+    assert_eq!(ssrf_hits(default_direct).len(), 1);
+
+    let cjs = "\
+const ax = require('axios')
+export async function handler(req) {
+  return ax.get(req.query.url)
+}
+";
+    assert_eq!(ssrf_hits(cjs).len(), 1);
+}
+
+#[test]
+fn detects_lodash_named_merge() {
+    let src = "\
+import { merge as m } from 'lodash'
+export function handler(req) {
+  return m({}, req.body)
+}
+";
+    assert_eq!(proto_hits(src), [vec!["source", "sink"]]);
+}
+
+#[test]
+fn rejects_custom_exec_and_local_bindings() {
+    // 自定义同名 exec（无 import）不命中
+    let src = "\
+function exec(x: string) { return x }
+export function handler(req) {
+  exec(req.query.cmd)
+}
+";
+    assert!(injection_hits(src).is_empty());
+
+    // 局部 req 对象不是请求参数
+    let src = "\
+import { exec } from 'node:child_process'
+const req = { query: { cmd: 'ls' } }
+exec(req.query.cmd)
+";
+    assert!(injection_hits(src).is_empty());
+}
+
+#[test]
+fn rejects_arbitrary_object_req_query_and_local_res_and_shadow_fetch() {
+    let src = "\
+export function handler(foo) {
+  return fetch(foo.req.query.target)
+}
+";
+    assert!(ssrf_hits(src).is_empty());
+
+    let src = "\
+const res = { redirect: (x: string) => x }
+export function handler(req) {
+  res.redirect(req.query.to)
+}
+";
+    assert!(redirect_hits(src).is_empty());
+
+    let src = "\
+export function handler(req) {
+  const fetch = (x: string) => x
+  return fetch(req.query.target)
+}
+";
+    assert!(ssrf_hits(src).is_empty());
+}
+
+#[test]
+fn rejects_local_relative_unknown_package_node_nonbuiltin_and_dynamic_bindings() {
+    let local = "\
+import fs from './fs'
+const files = fs.readdirSync('.')
+fs.readFileSync(files[0])
+";
+    assert!(traversal_hits(local).is_empty());
+
+    let unknown = "\
+import fake from 'fs-extra'
+const files = fake.readdirSync('.')
+fake.readFileSync(files[0])
+";
+    assert!(traversal_hits(unknown).is_empty());
+
+    let node_nonbuiltin = "\
+const ax = require('node:axios')
+export async function handler(req) {
+  return ax({ url: req.body.target })
+}
+";
+    assert!(ssrf_hits(node_nonbuiltin).is_empty());
+
+    let dynamic = "\
+const fs = require(getFs())
+const files = fs.readdirSync('.')
+fs.readFileSync(files[0])
+";
+    assert!(traversal_hits(dynamic).is_empty());
+
+    let dynamic_var = "\
+const fs = getFs()
+const files = fs.readdirSync('.')
+fs.readFileSync(files[0])
+";
+    assert!(traversal_hits(dynamic_var).is_empty());
+}
+
+#[test]
+fn rejects_type_only_and_mixed_type_only_keeps_value_binding() {
+    let type_only = "\
+import type { exec } from 'node:child_process'
+export function handler(req) {
+  exec(req.query.cmd)
+}
+";
+    assert!(injection_hits(type_only).is_empty());
+
+    let mixed = "\
+import { type T, readdirSync, readFileSync } from 'node:fs'
+const files = readdirSync('.')
+readFileSync(files[0])
+";
+    let events = traversal_events(mixed);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0][0], ("source".into(), "fs.readdirSync".into()));
+}
+
+#[test]
+fn renamed_typed_params_use_framework_roles_with_original_display() {
+    let src = "\
+export function handler(q: Request, r: Response) {
+  r.redirect(q.query.u)
+}
+";
+    let hits = redirect_hits(src);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].1.first().map(String::as_str), Some("q.query"));
+    assert_eq!(hits[0].1.last().map(String::as_str), Some("r.redirect"));
+}
+
+#[test]
+fn hono_context_source_uses_matched_pair_req_query() {
+    let src = "\
+import { execSync } from 'node:child_process'
+export function h(c) {
+  const cmd = c.req.query('cmd')
+  return execSync(`git ${cmd}`)
+}
+";
+    let events = command_events(src);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0][0], ("source".into(), "req.query".into()));
+    assert_eq!(
+        events[0].last().cloned(),
+        Some(("sink".into(), "child_process.execSync".into()))
+    );
+}
+
+#[test]
+fn context_request_chain_and_request_response_standard_names() {
+    let ctx_chain = "\
+export function h(ctx) {
+  return fetch(ctx.request.body.url)
+}
+";
+    let allocator = oxc_allocator::Allocator::default();
+    let mut nodes = Vec::new();
+    crate::context::with_context(&allocator, "a.ts", ctx_chain, |ctx| {
+        for d in NoSsrf.check(ctx) {
+            nodes = d.path_events.into_iter().map(|e| e.node).collect();
+        }
+    });
+    assert_eq!(nodes.first().map(String::as_str), Some("ctx.request"));
+
+    let request_body = "\
+export function h(request) {
+  return fetch(request.body.url)
+}
+";
+    let allocator = oxc_allocator::Allocator::default();
+    let mut nodes = Vec::new();
+    crate::context::with_context(&allocator, "a.ts", request_body, |ctx| {
+        for d in NoSsrf.check(ctx) {
+            nodes = d.path_events.into_iter().map(|e| e.node).collect();
+        }
+    });
+    assert_eq!(nodes.first().map(String::as_str), Some("request.body"));
+
+    let response_redirect = "\
+export function h(response, req) {
+  response.redirect(req.query.u)
+}
+";
+    let hits = redirect_hits(response_redirect);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(
+        hits[0].1.last().map(String::as_str),
+        Some("response.redirect")
+    );
+}
+
+#[test]
+fn class_method_handler_and_block_scope_shadowing() {
+    let class_method = "\
+class C {
+  m(req, res) {
+    res.redirect(req.query.u)
+  }
+}
+";
+    assert_eq!(redirect_hits(class_method).len(), 1);
+
+    let block_shadow = "\
+export function h(req) {
+  if (req) {
+    const req = { query: { target: 'x' } }
+    return fetch(req.query.target)
+  }
+}
+";
+    assert!(ssrf_hits(block_shadow).is_empty());
+
+    let block_res = "\
+export function h(req, res) {
+  {
+    const res = { redirect: (x: string) => x }
+    res.redirect(req.query.u)
+  }
+}
+";
+    assert!(redirect_hits(block_res).is_empty());
+}
+
+#[test]
+fn require_direct_member_and_fs_promises_forms() {
+    let direct = "\
+const files = require('node:fs').readdirSync('.')
+require('node:fs').readFileSync(files[0])
+";
+    assert_eq!(traversal_hits(direct).len(), 1);
+
+    let named = "\
+import fs from 'node:fs'
+import { readFile } from 'node:fs/promises'
+const files = fs.readdirSync('.')
+readFile(files[0])
+";
+    assert_eq!(traversal_hits(named).len(), 1);
+
+    let cjs = "\
+const fs = require('node:fs')
+const fsp = require('fs/promises')
+const files = fs.readdirSync('.')
+fsp.readFile(files[0])
+";
+    assert_eq!(traversal_hits(cjs).len(), 1);
+
+    let member = "\
+import fs from 'node:fs'
+const files = fs.readdirSync('.')
+fs.promises.readFile(files[0])
+";
+    assert_eq!(traversal_hits(member).len(), 1);
+}
+
+#[test]
+fn rejects_fs_promises_nested_destructuring_and_shadowed_require_and_unbound_fs() {
+    let nested = "\
+import fs from 'node:fs'
+const files = fs.readdirSync('.')
+const { promises: fsp } = require('fs')
+fsp.readFile(files[0])
+";
+    assert!(traversal_hits(nested).is_empty());
+
+    let shadowed_require = "\
+export function h() {
+  const require = () => ({})
+  const fs = require('node:fs')
+  const files = fs.readdirSync('.')
+  fs.readFileSync(files[0])
+}
+";
+    assert!(traversal_hits(shadowed_require).is_empty());
+
+    let unbound = "\
+const files = fs.readdirSync('.')
+fs.readFileSync(files[0])
+";
+    assert!(traversal_hits(unbound).is_empty());
+}
+
+#[test]
+fn global_fetch_keeps_legacy_event_node() {
+    let src = "\
+export function handler(req) {
+  return fetch(req.query.target)
+}
+";
+    let allocator = oxc_allocator::Allocator::default();
+    let mut nodes = Vec::new();
+    crate::context::with_context(&allocator, "a.ts", src, |ctx| {
+        for d in NoSsrf.check(ctx) {
+            nodes = d.path_events.into_iter().map(|e| e.node).collect();
+        }
+    });
+    assert_eq!(nodes, vec!["req.query".to_string(), ".fetch".to_string()]);
 }
 
 // —— arch-boundaries（T2.4） ——

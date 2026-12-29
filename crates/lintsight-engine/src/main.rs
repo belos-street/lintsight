@@ -118,6 +118,7 @@ fn main() {
                     &rel,
                     &source,
                     &rules,
+                    &ts_paths,
                     want_cycles, // 边原料仅循环检测开启时收集（零开销原则）
                 );
                 Some((out, rel))

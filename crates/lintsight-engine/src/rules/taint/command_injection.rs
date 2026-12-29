@@ -1,7 +1,8 @@
 //! no-command-injection（CWE-78 命令注入，FR-303 硬门槛，FR-305 后端扩展首批）：
 //! 用户输入（成员表达式 source：req.query/body/params/headers/cookies 及 Koa
-//! ctx.request.* 形态）未验证抵达 shell 执行 sink。裸标识符 sink 支持
-//! `import { exec } from 'node:child_process'` 的解构导入形态（obj=""约定）。
+//! ctx.request.* 形态）未验证抵达 shell 执行 sink。O1a 绑定感知：sink 必须解析到
+//! `node:child_process` 绑定（named/default/namespace/require 解构均可，规范显示
+//! `child_process.exec`）；自定义同名 `exec`、未绑定全局与动态绑定不报。
 //! v0 无 sanitizer 表（shell 转义不可靠，正确做法是 execFile + 参数数组）。
 
 use super::super::{EngineRule, RawDiag};
@@ -43,6 +44,8 @@ pub(crate) const COMMAND_INJECTION_TABLES: TaintTables = TaintTables {
     ],
     sink_arg_index: 0,
     anchored_concat_clean: false,
+    global_calls: &[],
+    global_objects: &[],
 };
 
 /// no-command-injection：外部可控输入未验证抵达 shell 执行 sink。

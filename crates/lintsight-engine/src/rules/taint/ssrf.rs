@@ -3,6 +3,9 @@
 //! sink 覆盖 fetch（解构/全局）+ axios（方法调用 + options 对象裸调用）+ node
 //! http/https 常用方法；options 对象形态（axios({ url })）由引擎的
 //! options-object 污染形态识别（URL 语义键 url/uri/baseURL/hostname）。
+//! O1a 绑定感知：axios/http/https 需绑定到对应包/内置模块；仅未绑定的全局
+//! `fetch` 通过 global_calls 白名单允许（局部遮蔽 fetch 不报）；请求源需参数/
+//! 解构/类型标注角色（局部对象与任意 `foo.req.query` 不报）。
 
 use super::super::{EngineRule, RawDiag};
 use crate::context::FileContext;
@@ -39,6 +42,8 @@ pub(crate) const SSRF_TABLES: TaintTables = TaintTables {
     ],
     sink_arg_index: 0,
     anchored_concat_clean: false,
+    global_calls: &["fetch"],
+    global_objects: &[],
 };
 
 /// no-ssrf：外部可控 URL 未验证（host allowlist）抵达服务端出站请求。

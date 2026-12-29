@@ -11,8 +11,8 @@
 use oxc_allocator::Allocator;
 use oxc_span::Span as RawSpan;
 
-use crate::context::{with_context, FileContext};
-use crate::protocol::{Diagnostic, Span};
+use crate::context::{with_context_config, FileContext};
+use crate::protocol::{Diagnostic, Span, TsPathMapping};
 use crate::rules::{EngineRule, RawDiag};
 
 pub struct FileOutput {
@@ -26,25 +26,32 @@ pub fn analyze_file(
     rel_path: &str,
     source: &str,
     rules: &[Box<dyn EngineRule>],
+    ts_paths: &[TsPathMapping],
     collect_imports: bool,
 ) -> FileOutput {
-    with_context(allocator, rel_path, source, |ctx: &FileContext| {
-        let mut diagnostics = Vec::new();
-        for rule in rules {
-            for raw in rule.check(ctx) {
-                diagnostics.push(shape_diag(rel_path, ctx, raw));
+    with_context_config(
+        allocator,
+        rel_path,
+        source,
+        ts_paths,
+        |ctx: &FileContext| {
+            let mut diagnostics = Vec::new();
+            for rule in rules {
+                for raw in rule.check(ctx) {
+                    diagnostics.push(shape_diag(rel_path, ctx, raw));
+                }
             }
-        }
-        let specifiers = if collect_imports {
-            crate::analysis::arch::collect_specifiers(ctx)
-        } else {
-            Vec::new()
-        };
-        FileOutput {
-            diagnostics,
-            specifiers,
-        }
-    })
+            let specifiers = if collect_imports {
+                crate::analysis::arch::collect_specifiers(ctx)
+            } else {
+                Vec::new()
+            };
+            FileOutput {
+                diagnostics,
+                specifiers,
+            }
+        },
+    )
 }
 
 fn shape_diag(rel_path: &str, ctx: &FileContext, mut raw: RawDiag) -> Diagnostic {

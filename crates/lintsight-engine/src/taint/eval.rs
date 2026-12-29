@@ -1,36 +1,28 @@
 //! 表达式污点求值 + 节点处理/回调重放（`Analyzer`）。
 //! 规则表策略仅经 `TaintTables` 注入；本模块不包含任何具体规则 id/表。
 
-use std::collections::BTreeMap;
-
 use oxc_ast::ast::{
     AssignmentTarget, BindingPattern, Expression, ForStatementLeft, ObjectPropertyKind,
 };
 use oxc_span::{GetSpan, Span};
 use oxc_syntax::symbol::SymbolId;
 
-use super::resolve::{member_name, CALLBACK_ITER_METHODS, REQUEST_SCOPE_NAMES, URL_KEYS};
+use super::resolve::{
+    resolve_call_target, resolve_member_source, FrameworkIndex, CALLBACK_ITER_METHODS, URL_KEYS,
+};
 use super::state::BlockState;
-use super::{event, EventKind, SinkHit, TaintTables};
+use super::{event_owned, EventKind, SinkHit, TaintTables};
 use crate::context::FileContext;
 use crate::protocol::PathEvent;
 
 pub(crate) struct Analyzer<'a, 't> {
     pub(crate) ctx: &'a FileContext<'a>,
     pub(crate) tables: &'t TaintTables,
-    /// 导入别名表（collect_imports）：local 名 → 归一模块名
-    pub(crate) imports: BTreeMap<&'a str, &'a str>,
+    pub(crate) framework: FrameworkIndex,
     pub(crate) hits: Vec<SinkHit>,
 }
 
 impl<'a, 't> Analyzer<'a, 't> {
-    /// member 链 (obj, func)，obj 经导入别名表归一（v0 补齐②）：
-    /// `import fs2 from 'fs'` 的 `fs2.readFileSync` → ("fs", "readFileSync")
-    fn member_key(&self, expr: &'a Expression<'a>) -> (&'a str, &'a str) {
-        let (obj, func) = member_name(expr);
-        (self.imports.get(obj).copied().unwrap_or(obj), func)
-    }
-
     /// 解构模式展开（v0 补齐①）：把污染传给模式绑定的全部符号——ObjectPattern
     /// 取 BindingProperty 的 value，ArrayPattern 取元素；默认值（AssignmentPattern）
     /// 与 rest 递归展开。chain 由调用方持引用，逐绑定 clone 分发。
@@ -87,31 +79,33 @@ impl<'a, 't> Analyzer<'a, 't> {
                     }
                 }
             }
-            // sink 检查：fs.readFileSync(<tainted>) 等——参数位由表配置（sink_arg_index）
+            // sink 检查：绑定解析后的目标（模块/全局/框架）——参数位由表配置
             oxc_ast::AstKind::CallExpression(call) => {
-                let key = self.member_key(&call.callee);
-                if self.tables.is_sink(key) {
-                    let arg = call
-                        .arguments
-                        .get(self.tables.sink_arg_index)
-                        .or_else(|| call.arguments.first());
-                    let mut extra = Vec::new();
-                    if let Some(chain) = arg
-                        .and_then(|a| a.as_expression())
-                        .and_then(|e| self.eval(e, state, &mut extra))
-                    {
-                        // 证据链 = 污染链 + 混合实参中「已尝试清洗」的痕迹 + sink
-                        let mut full = chain;
-                        full.extend(extra);
-                        full.push(event(EventKind::Sink, key, call.span.start));
-                        let span: Span = call.span;
-                        // 回边不动点会重复进块 → 按 offset 去重（spike ⑤ 教训 #3）
-                        if !self.hits.iter().any(|h| h.span.start == span.start) {
-                            self.hits.push(SinkHit {
-                                span,
-                                func: (key.0.to_string(), key.1.to_string()),
-                                events: full,
-                            });
+                if let Some(target) = resolve_call_target(self.ctx, &self.framework, &call.callee) {
+                    if self.tables.is_sink_resolved(&target) {
+                        let (obj, func) = TaintTables::resolved_display(&target);
+                        let arg = call
+                            .arguments
+                            .get(self.tables.sink_arg_index)
+                            .or_else(|| call.arguments.first());
+                        let mut extra = Vec::new();
+                        if let Some(chain) = arg
+                            .and_then(|a| a.as_expression())
+                            .and_then(|e| self.eval(e, state, &mut extra))
+                        {
+                            // 证据链 = 污染链 + 混合实参中「已尝试清洗」的痕迹 + sink
+                            let mut full = chain;
+                            full.extend(extra);
+                            full.push(event_owned(EventKind::Sink, &obj, &func, call.span.start));
+                            let span: Span = call.span;
+                            // 回边不动点会重复进块 → 按 offset 去重（spike ⑤ 教训 #3）
+                            if !self.hits.iter().any(|h| h.span.start == span.start) {
+                                self.hits.push(SinkHit {
+                                    span,
+                                    func: (obj, func),
+                                    events: full,
+                                });
+                            }
                         }
                     }
                 }
@@ -224,15 +218,21 @@ impl<'a, 't> Analyzer<'a, 't> {
                 })
             }
             Expression::CallExpression(call) => {
-                let key = self.member_key(&call.callee);
-                match self.tables.member_kind(key) {
+                let target = resolve_call_target(self.ctx, &self.framework, &call.callee)?;
+                let (obj, func) = TaintTables::resolved_display(&target);
+                match self.tables.resolved_kind(&target) {
                     Some(EventKind::Source) => {
                         // source 事件只进返回链（链头）。
                         // ⚠️ 不做「readdir 实参字面量 → 非 source」优化（M2.7 曾试，
                         // 已撤回）：uploads/tmp 等目录名常量但内容用户可控的真洞
                         // 会被漏报——静态上无法区分静态目录与动态内容目录，
                         // vulnCodeFixes 类误报是 readdir-source 保守近似的固有代价
-                        Some(vec![event(EventKind::Source, key, call.span.start)])
+                        Some(vec![event_owned(
+                            EventKind::Source,
+                            &obj,
+                            &func,
+                            call.span.start,
+                        )])
                     }
                     Some(EventKind::Propagation) => {
                         let mut merged: Option<Vec<PathEvent>> = None;
@@ -245,7 +245,12 @@ impl<'a, 't> Analyzer<'a, 't> {
                         }
                         // 传播事件只进返回链（不写共享 events——sink 侧合并会重复）
                         merged.map(|mut chain| {
-                            chain.push(event(EventKind::Propagation, key, call.span.start));
+                            chain.push(event_owned(
+                                EventKind::Propagation,
+                                &obj,
+                                &func,
+                                call.span.start,
+                            ));
                             chain
                         })
                     }
@@ -256,7 +261,12 @@ impl<'a, 't> Analyzer<'a, 't> {
                                 let mut probe = Vec::new();
                                 let r = self.eval(e, state, &mut probe);
                                 if r.is_some() {
-                                    events.push(event(EventKind::Sanitizer, key, call.span.start));
+                                    events.push(event_owned(
+                                        EventKind::Sanitizer,
+                                        &obj,
+                                        &func,
+                                        call.span.start,
+                                    ));
                                 }
                                 r
                             })
@@ -267,48 +277,17 @@ impl<'a, 't> Analyzer<'a, 't> {
                     _ => None,
                 }
             }
-            // 成员表达式形态 source（FR-303 后端扩展）：`req.query` / `req.body` 访问即污染。
-            // 链上任意相邻段对命中即算（req.query.id → (req,query) ✓，(query,name) ✗ 不影响）
+            // 成员表达式形态 source：作用域校验后的请求字段/上下文链（O1a）
             Expression::StaticMemberExpression(_) => {
-                let mut pairs: Vec<(&str, &str)> = Vec::new();
-                let mut cur = expr;
-                while let Expression::StaticMemberExpression(m) = cur {
-                    match &m.object {
-                        Expression::Identifier(i) => {
-                            pairs.push((i.name.as_str(), m.property.name.as_str()))
-                        }
-                        Expression::StaticMemberExpression(inner) => {
-                            pairs.push((inner.property.name.as_str(), m.property.name.as_str()))
-                        }
-                        _ => {}
-                    }
-                    cur = &m.object;
-                }
-                for pair in &pairs {
-                    if self.tables.member_kind(*pair) == Some(EventKind::Source) {
-                        return Some(vec![event(
-                            EventKind::Source,
-                            *pair,
-                            oxc_span::GetSpan::span(expr).start,
-                        )]);
-                    }
-                }
-                // 解构请求作用域回退（M3）：`({ query }: Request)` 解构后 `query.to` 的
-                // 相邻段对是 (query,to)，member 表不收录任意属性名——以链根短名命中
-                // REQUEST_SCOPE_NAMES 判定 source。仅在规则配置了 member_sources 时生效
-                // （该字段是「外部请求输入」语义标志，avoid 影响纯 fs 型规则）。
-                if !self.tables.member_sources.is_empty() {
-                    if let Expression::StaticMemberExpression(m) = expr {
-                        if let Expression::Identifier(root) = &m.object {
-                            if REQUEST_SCOPE_NAMES.contains(&root.name.as_str()) {
-                                return Some(vec![event(
-                                    EventKind::Source,
-                                    (root.name.as_str(), m.property.name.as_str()),
-                                    oxc_span::GetSpan::span(expr).start,
-                                )]);
-                            }
-                        }
-                    }
+                if let Some((obj, func)) =
+                    resolve_member_source(self.ctx, &self.framework, expr, self.tables)
+                {
+                    return Some(vec![event_owned(
+                        EventKind::Source,
+                        &obj,
+                        &func,
+                        oxc_span::GetSpan::span(expr).start,
+                    )]);
                 }
                 None
             }

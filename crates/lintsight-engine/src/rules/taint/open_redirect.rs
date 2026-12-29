@@ -4,8 +4,10 @@
 //! `https://allowed.com.evil.io` 绕过——本规则对「可变量直达 sink」报，
 //! 报告文案强调精确匹配；经 `===` 校验的分支控制流不可判（v0 过程内口径），
 //! 保守报告 + confidence medium。
-//! 解构形态（`({ query }, res) => res.redirect(query.to)`）由 taint.rs
-//! REQUEST_SCOPE_NAMES 回退承载。
+//! 解构形态（`({ query }, res) => res.redirect(query.to)`）由框架参数角色承载：
+//! 请求/响应参数（名字或 TS 类型标注 Request/Response/Context）按角色+成员匹配；
+//! 局部 `res` 对象、任意 `foo.req.query` 与普通局部解构不被当作请求/响应对象
+//! （O1a falsePositives 边界）。
 
 use super::super::{EngineRule, RawDiag};
 use crate::context::FileContext;
@@ -37,6 +39,8 @@ pub(crate) const OPEN_REDIRECT_TABLES: TaintTables = TaintTables {
     ],
     sink_arg_index: 0,
     anchored_concat_clean: true,
+    global_calls: &[],
+    global_objects: &[],
 };
 
 /// no-open-redirect：用户可控 URL 直达重定向 sink。

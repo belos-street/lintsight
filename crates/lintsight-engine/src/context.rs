@@ -5,6 +5,15 @@
 //!
 //! 内存纪律（T2.2 硬约束）：调用方保证每个文件一个 `Allocator`，`FileContext`
 //! 随文件作用域 drop——峰值 ≈ 最大单文件，与批大小无关（spike ① 实测 1.1KB/LOC）。
+//!
+//! O1a 绑定索引拆在同目录 `context/bindings.rs`（BindingIndex/模块归一/参数事实），
+//! 本文件只保留 `LineMap` + `FileContext` + `with_context_config` 与查询面。
+
+mod bindings;
+use bindings::{normalize_module, BindingIndex};
+pub use bindings::{
+    ImportBinding, ImportedName, ModuleKind, ModuleRef, ParamDecl, ReExportBinding,
+};
 
 use std::collections::HashMap;
 
@@ -13,6 +22,8 @@ use oxc_ast::AstKind;
 use oxc_semantic::{Semantic, SemanticBuilder};
 use oxc_span::{SourceType, Span};
 use oxc_syntax::{node::NodeId, reference::ReferenceId, symbol::SymbolId};
+
+use crate::protocol::TsPathMapping;
 
 /// 行号表：offset → (line, column)，1-based
 pub struct LineMap {
@@ -48,14 +59,28 @@ pub struct FileContext<'a> {
     ref2sym: HashMap<u32, SymbolId>,
     /// AST 节点按所属 CFG 块分组（NodeId 递增 ≈ 源码序；taint worklist 的块内遍历序）
     block_nodes: Vec<Vec<u32>>,
+    bindings: BindingIndex,
+    ts_paths: Vec<TsPathMapping>,
 }
 
 /// scope-and-run（oxc 惯用 arena 模式）：Program/Semantic/FileContext 都活在本函数
 /// 作用域内，`f` 返回即全部释放——caller 只拿到 arena 无关的结果 T。
+#[allow(dead_code)]
 pub fn with_context<'a, T>(
     allocator: &'a Allocator,
     rel_path: &str,
     source: &'a str,
+    f: impl FnOnce(&FileContext) -> T,
+) -> T {
+    with_context_config(allocator, rel_path, source, &[], f)
+}
+
+/// 带 tsconfig paths 的 context 构建入口（O1a 绑定归一与 arch 图规则共用同一映射表）。
+pub fn with_context_config<'a, T>(
+    allocator: &'a Allocator,
+    rel_path: &str,
+    source: &'a str,
+    ts_paths: &[TsPathMapping],
     f: impl FnOnce(&FileContext) -> T,
 ) -> T {
     let source_type = SourceType::from_path(rel_path).unwrap_or(SourceType::mjs());
@@ -79,6 +104,8 @@ pub fn with_context<'a, T>(
         }
     }
 
+    let bindings = BindingIndex::build(&semantic, rel_path, &ref2sym, ts_paths);
+
     let n_blocks = semantic
         .cfg()
         .map(|cfg| cfg.basic_blocks.len())
@@ -96,6 +123,8 @@ pub fn with_context<'a, T>(
         line_map,
         ref2sym,
         block_nodes,
+        bindings,
+        ts_paths: ts_paths.to_vec(),
     };
     f(&ctx)
 }
@@ -139,6 +168,27 @@ impl<'a> FileContext<'a> {
     /// span 对应源码文本切片（字节偏移，AST span 天然对齐 char boundary）
     pub fn source_text(&self, span: Span) -> &'a str {
         &self.source[span.start as usize..span.end as usize]
+    }
+
+    pub fn import_binding(&self, sym: SymbolId) -> Option<&ImportBinding> {
+        self.bindings.import_of(sym)
+    }
+
+    pub fn param_decl(&self, sym: SymbolId) -> Option<&ParamDecl> {
+        self.bindings.param_decl(sym)
+    }
+
+    pub fn param_decls(&self) -> impl Iterator<Item = &ParamDecl> {
+        self.bindings.param_decls()
+    }
+
+    pub fn reexports(&self) -> &[ReExportBinding] {
+        self.bindings.reexports()
+    }
+
+    /// 模块说明符归一（供 require('literal') 直接成员调用等解析点复用同一口径）。
+    pub fn module_ref(&self, specifier: &str) -> ModuleRef {
+        normalize_module(&self.rel_path, specifier, &self.ts_paths)
     }
 }
 

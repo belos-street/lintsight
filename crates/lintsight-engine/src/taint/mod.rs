@@ -10,7 +10,7 @@
 //! 模块划分：
 //! - `mod.rs`：公共类型（EventKind / TaintTables / SinkHit）+ worklist 主流程 `run`
 //! - `state.rs`：块污染状态 `BlockState`
-//! - `resolve.rs`：成员链/导入别名/请求作用域短名解析辅助
+//! - `resolve.rs`：绑定感知解析（import/require 绑定、框架参数角色、模块/全局目标）
 //! - `eval.rs`：表达式求值传播 + 节点处理/回调重放
 //!
 //! v0 范围（no-path-traversal，CWE-22）：
@@ -22,12 +22,16 @@
 //! - sanitizer：`path.basename`（剥离目录成分；在污染实参上清洗时记 sanitizer 事件）
 //! - sink：fs 读写内容 API 的第一参数
 //!
-//! 已知边界（v0 补齐后）：default/namespace 导入别名归一（`import fs2 from 'fs'` →
-//! 标准模块名）、解构传播（`const { a } = tainted` / `const [x] = tainted`）、
-//! options 对象形态（`axios({ url: tainted })`）、map 家族回调参数污染（容器驱动：
-//! `files.map(f => …)`，非 spike 式全参数 source）均已支持；仍不做：命名导入别名
-//! （`import { join } from 'path'`，维持裸标识符 obj=""约定）、任意函数参数 source、
-//! 跨文件/跨过程传播（M3）。
+//! O1a 绑定感知（strict）：
+//! - 模块 API 必须解析到 import/require 绑定（ESM named/default/namespace、CJS 字面量
+//!   require + 解构、`node:` 归一、`fs/promises`/`fs.promises.*`）；Local/Unsupported 不报；
+//! - 全局 API 仅在表级 `global_calls`（如 ssrf 的 `fetch`）/`global_objects`（如
+//!   `Object.assign`）白名单且未被局部遮蔽时命中；
+//! - `req/res/ctx/c` 成员访问需根符号是函数参数/解构参数或可识别 TS 类型标注；
+//!   任意对象链（`foo.req.query`）与普通局部解构不被当作请求源；
+//! - 已知边界：动态 `require(expr)`、局部遮蔽 require、嵌套解构
+//!   （`const { promises: fsp } = require('fs')`）、跨文件/跨过程传播（M3）不做；
+//!   命名导入别名/解构传播/options 对象形态/map 回调参数污染均已支持。
 //!
 //! 证据链（design-m2 §4.2）：每个 sink 命中携带 pathEvents
 //! （source → propagation* → [sanitizer] → sink），平台 AI 研判（FR-601）依赖。
@@ -41,11 +45,11 @@ use std::collections::BTreeMap;
 use oxc_ast::ast::Expression;
 use oxc_span::Span;
 
-use crate::context::FileContext;
+use crate::context::{FileContext, ModuleKind};
 use crate::protocol::PathEvent;
 
 use eval::Analyzer;
-use resolve::collect_imports;
+use resolve::{FrameworkIndex, FrameworkRole, ResolvedTarget};
 use state::BlockState;
 
 /// 函数表条目：(命名空间对象, 方法名)，如 ("fs", "readdirSync")。按名字匹配——
@@ -71,10 +75,10 @@ impl EventKind {
     }
 }
 
-pub(crate) fn event(kind: EventKind, key: (&str, &str), offset: u32) -> PathEvent {
+pub(crate) fn event_owned(kind: EventKind, obj: &str, func: &str, offset: u32) -> PathEvent {
     PathEvent {
         kind: kind.as_str(),
-        node: format!("{}.{}", key.0, key.1),
+        node: format!("{obj}.{func}"),
         offset,
         line: 0,
         column: 0,
@@ -102,6 +106,10 @@ pub struct TaintTables {
     /// 整段可变量（`req.query.url`）照报。路径穿越/SSRF 等规则不开此开关
     /// （锚定拼接照样可注入 `../` / 撞内网 host）。
     pub anchored_concat_clean: bool,
+    /// 未绑定全局调用白名单（O1a）：仅这些名字允许以未解析全局标识符命中（如 fetch）。
+    pub global_calls: &'static [&'static str],
+    /// 未绑定全局对象白名单（O1a）：仅这些对象成员允许命中（如 Object.assign）。
+    pub global_objects: &'static [&'static str],
 }
 
 impl TaintTables {
@@ -146,8 +154,87 @@ impl TaintTables {
         }
     }
 
-    pub(crate) fn is_sink(&self, key: (&str, &str)) -> bool {
-        self.sinks.iter().any(|k| k.0 == key.0 && k.1 == key.1)
+    fn aliases_contain(table: &[FuncKey], role: FrameworkRole, member: &str) -> bool {
+        role.aliases()
+            .iter()
+            .any(|alias| table.iter().any(|k| k.0 == *alias && k.1 == member))
+    }
+
+    /// 框架源成员：按角色别名集合匹配 member_sources（rank 与变量名解耦）。
+    pub(crate) fn framework_source_member(&self, role: FrameworkRole, member: &str) -> bool {
+        Self::aliases_contain(self.member_sources, role, member)
+    }
+
+    fn framework_kind(&self, role: FrameworkRole, member: &str) -> Option<EventKind> {
+        if Self::aliases_contain(self.sources, role, member)
+            || Self::aliases_contain(self.member_sources, role, member)
+        {
+            Some(EventKind::Source)
+        } else if Self::aliases_contain(self.propagators, role, member) {
+            Some(EventKind::Propagation)
+        } else if Self::aliases_contain(self.sanitizers, role, member) {
+            Some(EventKind::Sanitizer)
+        } else if Self::aliases_contain(self.sinks, role, member) {
+            Some(EventKind::Sink)
+        } else {
+            None
+        }
+    }
+
+    /// 绑定解析目标 → 表事件类别（O1a 统一匹配入口；strict 门控在本函数）。
+    pub(crate) fn resolved_kind(&self, target: &ResolvedTarget) -> Option<EventKind> {
+        match target {
+            ResolvedTarget::ModuleCall { module, export } => {
+                if !module.is_matchable()
+                    || !matches!(module.kind, ModuleKind::NodeBuiltin | ModuleKind::Package)
+                {
+                    return None;
+                }
+                self.member_kind((module.canonical.as_str(), export.as_str()))
+            }
+            ResolvedTarget::ModuleDefaultCall { module } => {
+                if !module.is_matchable()
+                    || !matches!(module.kind, ModuleKind::NodeBuiltin | ModuleKind::Package)
+                {
+                    return None;
+                }
+                self.member_kind(("", module.canonical.as_str()))
+            }
+            ResolvedTarget::GlobalCall { name } => {
+                if !self.global_calls.contains(&name.as_str()) {
+                    return None;
+                }
+                self.member_kind(("", name.as_str()))
+            }
+            ResolvedTarget::GlobalMember { object, member } => {
+                if !self.global_objects.contains(&object.as_str()) {
+                    return None;
+                }
+                self.member_kind((object.as_str(), member.as_str()))
+            }
+            ResolvedTarget::FrameworkMember { role, member, .. } => {
+                self.framework_kind(*role, member.as_str())
+            }
+        }
+    }
+
+    pub(crate) fn is_sink_resolved(&self, target: &ResolvedTarget) -> bool {
+        self.resolved_kind(target) == Some(EventKind::Sink)
+    }
+
+    /// 事件/诊断展示键：模块与全局沿用既有 canonical 显示；框架成员保留原文链段。
+    pub(crate) fn resolved_display(target: &ResolvedTarget) -> (String, String) {
+        match target {
+            ResolvedTarget::ModuleCall { module, export } => {
+                (module.canonical.clone(), export.clone())
+            }
+            ResolvedTarget::ModuleDefaultCall { module } => {
+                (String::new(), module.canonical.clone())
+            }
+            ResolvedTarget::GlobalCall { name } => (String::new(), name.clone()),
+            ResolvedTarget::GlobalMember { object, member } => (object.clone(), member.clone()),
+            ResolvedTarget::FrameworkMember { root, member, .. } => (root.clone(), member.clone()),
+        }
     }
 
     /// 锚定前缀的字面量文本：纯字符串字面量取值，模板串取首静态段
@@ -191,11 +278,11 @@ pub fn run(ctx: &FileContext, tables: &TaintTables) -> Vec<SinkHit> {
         .expect("taint tables 交叠（登记期必须拦截）");
 
     let cfg = ctx.semantic().cfg().expect("CFG 未构建");
-    let imports = collect_imports(ctx);
+    let framework = FrameworkIndex::build(ctx);
     let mut analyzer = Analyzer {
         ctx,
         tables,
-        imports,
+        framework,
         hits: Vec::new(),
     };
 

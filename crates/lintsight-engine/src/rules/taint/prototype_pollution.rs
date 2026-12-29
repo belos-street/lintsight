@@ -4,6 +4,9 @@
 //! Object.assign / lodash merge·defaultsDeep·set 的合并目标——sink 污染点在
 //! 第二参数（sink_arg_index=1）。与 M1 语法版分工：语法版抓字面量 `__proto__`
 //! 键（确定性、不依赖污染源），本条抓动态可控源（互补不重叠，不登记 supersedes）。
+//! O1a 绑定感知：Object.assign 仅未遮蔽全局对象白名单命中；lodash/`_` 需绑定到
+//! lodash 包（含命名导入/require 解构）；普通局部解构（如响应体 `body.posts`）
+//! 不再被当请求源（juice-shop/ghost 语料 FP 修复）。
 
 use super::super::{EngineRule, RawDiag};
 use crate::context::FileContext;
@@ -35,6 +38,8 @@ pub(crate) const PROTO_POLLUTION_TABLES: TaintTables = TaintTables {
     ],
     sink_arg_index: 1,
     anchored_concat_clean: false,
+    global_calls: &[],
+    global_objects: &["Object"],
 };
 
 /// no-prototype-pollution-merge：可控源流入合并/深写目标，攻击者可借

@@ -5,8 +5,11 @@ use super::super::{EngineRule, RawDiag};
 use crate::context::FileContext;
 use crate::taint::TaintTables;
 
-/// no-path-traversal 函数表（M2-DR5 注册表 v0）：
+/// no-path-traversal 函数表（M2-DR5 注册表 v0；O1a 绑定感知）：
 /// readdir 是 source 不是 sink（spike ⑤ 教训 #1）；validate() 在登记期做交叠校验。
+/// O1a 边界（falsePositives 口径）：需 import/require 绑定到 node:fs/fs（含
+/// `fs/promises`/`fs.promises.*`）；动态绑定、本地 `./fs`、fs-extra、嵌套 require
+/// 解构与跨文件传播不报。
 pub(crate) const PATH_TRAVERSAL_TABLES: TaintTables = TaintTables {
     name: "no-path-traversal",
     sources: &[("fs", "readdirSync")],
@@ -23,6 +26,8 @@ pub(crate) const PATH_TRAVERSAL_TABLES: TaintTables = TaintTables {
     ],
     sink_arg_index: 0,
     anchored_concat_clean: false,
+    global_calls: &[],
+    global_objects: &[],
 };
 
 pub(crate) struct NoPathTraversal;
