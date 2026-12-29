@@ -10,7 +10,7 @@
 
 - **双引擎，一份报告**：oxlint 内置规则面（865+）+ 自有规则 36 条（JS 轨道 27 + 引擎轨道 9），合并层按指纹去重、按 `supersedes` 消解同位置双报。
 - **污点分析带证据链**：引擎 taint 规则输出 `source → propagation → [sanitizer] → sink` 的 pathEvents 证据链，供消费方（平台/人工）研判与复核。
-- **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；6 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost，5596 文件）作为语料库基线，诊断面漂移即评审信号；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
+- **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；6 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost，5586 文件）作为语料库基线，诊断面漂移即评审信号；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
 - **fail-open**：引擎二进制缺失或崩溃 → 自动降级纯 M1 扫描，绝不阻塞业务流水线。
 - **确定性输出**：诊断按 (file, offset, ruleId) 排序，指纹 = `sha256(ruleId + file + span + message)`，跨运行可 diff、可入库。
 - **内容哈希缓存**：oxlint（M1）诊断按文件缓存（含无诊断文件）；引擎诊断每轮基于全量扫描单元重算——降级恢复、全局图规则增量完整性、tsconfig/package.json 变更天然一致。配置/插件/type-aware 环境（tsconfig + tsgolint 版本）指纹变化自动失效；`--fix` 模式自动绕过。
@@ -188,6 +188,8 @@ json 报告（`--format json` 默认输出）节选：
 | no-deep-import               | graph  | 绕过 package.json exports 公共 API 的深导入 |
 
 taint 规则的 source/propagator/sanitizer/sink 全部注册表驱动（`TaintTables`），登记期两两交叠校验；补表前按 semgrep / CodeQL 上游语料校准形态（见 rule-authoring skill）。
+
+O1a 起 source/sink 定位采用**绑定感知（strict）**：模块 API 需解析到 import/require 绑定（ESM named/default/namespace 别名、CJS 字面量 `require` 与解构、`node:` 归一、`fs/promises` 与 `fs.promises.*`）；全局 API 仅表级白名单（`fetch`、`Object.assign`）；请求/响应成员（`req.query`、`res.redirect` 等）需根符号为函数参数/解构参数或可识别 TS 类型标注（`Request`/`Response`/`Context`）。保守边界（不报）：动态 `require`、局部遮蔽、嵌套解构、`require('fs').promises.*`、ESM 命名 `promises` 成员、optional chaining/computed 成员、callee/链 TS 包装表达式、跨文件传播；tsconfig 通配别名可能把裸包归为 `Local`（详见 `docs/spikes/binding-aware-v0.1.md`）。
 
 ## CLI 参考
 

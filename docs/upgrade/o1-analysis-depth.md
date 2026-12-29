@@ -69,24 +69,26 @@
 
 ## 3. O1a：绑定感知解析（先做，预估 5~10 人日）
 
+> 状态（2026-12-29）：✅ **已完成**（O1-M0 spike + O1a 实现；strict 默认，未启用低置信 fallback；证据见 `docs/spikes/binding-aware-v0.1.md` 与 `binding-aware-v0.1-evidence.md`）。
+
 **目标**：每个表达式/调用点先解析到真实绑定（本地符号 → import 声明 → 模块/导出名），再判 source/sink/sanitizer；只有无法解析时按显式配置回退到名字匹配（并记录低置信标记）。
 
 **工作项**
-- [ ] `crates/lintsight-engine/src/context.rs` 增加绑定查询助手：
+- [x] `crates/lintsight-engine/src/context.rs` 增加绑定查询助手：
   - `ImportBinding { local: SymbolId, module: String, imported: ImportedName }`（named / default / namespace / type-only）
   - 支持 ESM `import`、`export { x } from`、`require('x')` 字面量 + 解构，`node:` 前缀归一保留。
   - 复用 `arch::resolve_target` 相对路径与 tsconfig paths 解析做模块归一规范化（`./fs`、`node:fs`、`fs` 区分本地文件与内置模块）。
-- [ ] `taint/` 新增 `resolve_call_target(expr) -> Option<ResolvedTarget>`：
+- [x] `taint/` 新增 `resolve_call_target(expr) -> Option<ResolvedTarget>`：
   - `fs.readFileSync` 要求 `fs` 绑定到 `node:fs`/`fs`（或解构 `import { readFileSync } from 'node:fs'` 绑定）；
   - `cp.exec`/裸 `exec` 要求绑定到 `node:child_process`；
   - `axios.*`/`fetch`/`http.*` 同样按绑定判断；`fetch` 允许未导入的全局内置（需可配置白名单）。
   - member source：`req.query` 需要 `req` 是**当前文件可识别的请求参数/解构名**（或显式框架配置），排除任意对象上的 `foo.req.query`；`request`/`ctx` 同样处理。
-- [ ] 解析失败策略：默认不报（漏报优于误报）还是 fallback 名字匹配需在实现前做一次语料对比实验，记录到 `docs/spikes/binding-aware-v0.1.md`；建议：
+- [x] 解析失败策略：默认不报（漏报优于误报）还是 fallback 名字匹配需在实现前做一次语料对比实验，记录到 `docs/spikes/binding-aware-v0.1.md`；建议：
   - 有明确 import 声明但绑定不匹配 → 不报；
   - 无任何 import/require 且确实是全局 API（`fetch`/`eval`）→ 允许；
   - 其余未解析名字 → 走 `confidence=low` 开关（默认关闭或仅提示）。
-- [ ] 规则表改造：`TaintTables` 的函数表从 `("fs","readFileSync")` 扩展为 `ResolvedTarget::ModuleCall { module, export }` / `ResolvedTarget::Global`；保留现有表形状兼容测试，避免一次性重写。
-- [ ] 测试与回归：
+- [x] 规则表改造：`TaintTables` 的函数表从 `("fs","readFileSync")` 扩展为 `ResolvedTarget::ModuleCall { module, export }` / `ResolvedTarget::Global`；保留现有表形状兼容测试，避免一次性重写。
+- [x] 测试与回归：
   - Rust 单测（`rules/taint/*.rs`/`taint/`）：自定义 `function exec(x){}` 不命中；`import { exec as run } from 'node:child_process'; run(req.query.cmd)` 命中；`import * as fsx from 'node:fs'` 命中；`const { readFileSync: rf } = require('fs')` 命中；动态 `const fs = getFs(); fs.readFileSync(tainted)` 默认不命中（记录边界）。
   - 语料回归：`bun run corpus:check` 漂移逐条归因；`bun run corpus:recall` 不漏 juice-shop 已有召回。
 - **验收标准**：所有既有 cargo 测试通过；新增 ≥12 个绑定用例；juice-shop recalled 不下降（≥17）；corpus FP 不上升；README/规则 `falsePositives` 边界更新。
