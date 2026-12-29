@@ -27,7 +27,7 @@
     }
   ],
   "digest": {
-    "total": 3453,
+    "total": 3452,
     "byRule": {
       "eslint/getter-return": 1,
       "eslint/no-cond-assign": 3,
@@ -49,7 +49,6 @@
       "lintsight-engine/no-eval": 6,
       "lintsight-engine/no-open-redirect": 3,
       "lintsight-engine/no-path-traversal": 3,
-      "lintsight-engine/no-prototype-pollution-merge": 1,
       "lintsight-engine/no-ssrf": 1,
       "lintsight/no-array-map-side-effect": 3,
       "lintsight/no-async-array-method": 7,
@@ -87,7 +86,7 @@
       "unicorn/no-useless-spread": 11,
       "unicorn/prefer-string-starts-ends-with": 9
     },
-    "fingerprintsHash": "9bdc53022ee9635110c9dfd105f3fbe7a223fab7fa0bf3ee807298b27f14ceca",
+    "fingerprintsHash": "710664ec1f47340ceb12f5dc7796daa077c59feab9524a4b2b0dbb6b4a46212b",
     "fingerprints": [
       "00000aa700fe30ef5911c54fbd8dbd73f465f5f6b302a91431f513d28748aa5e",
       "0047c73866dd6dc9cf957c064bd05e98cc7b9f4b42d6227d5d7afa9b40300171",
@@ -946,7 +945,6 @@
       "3eac45d42cca4dbf354e5870f6b89107b2592800f6b5d9b9745e245fc9f50511",
       "3eaf6656e3f583a3bf9f968b43d16f27298a6bbd6d14159dbe6ab4671a5590c9",
       "3ecc23dd9f1c6e5e6adde49fb991344a9198d570ba9b472787c55d9df65db9f0",
-      "3ecc8444cb39c9efc55fead7ed4d075a955571b12f7c6976c7b9f790550efcde",
       "3eccfd8317fe88aa3c9e4f881604b6eb6da888e00db3bc4166937a2b2c9a0e84",
       "3ed6cc34383ba2ff8d325ddc72eb4938e1fc904851f547be19f869b0ac6a6e0a",
       "3ed8339003ec571fa064340483673b55ce97c0f4680e2b7441721ddd69b7055d",
@@ -3544,5 +3542,5 @@
       "fffc081e16514f20f760a55e1076579b124ee92a55a06b48e9fa42336f103f37"
     ]
   },
-  "date": "2026-10-16"
+  "date": "2026-12-29"
 }
