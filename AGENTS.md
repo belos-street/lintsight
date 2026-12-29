@@ -117,6 +117,8 @@ bun run corpus:check        # 语料库基线：全量扫描 + 双报率 0 断�
 | [docs/spikes/oxc-crate-poc.md](docs/spikes/oxc-crate-poc.md) | spike ①：oxc crate 直连 PoC（M2 路线验证，性能/内存/CFG 实测） |
 | [docs/spikes/tsgolint-spike3.md](docs/spikes/tsgolint-spike3.md) | spike ③：tsgolint 类型感知实测（跑通性/兼容坑/no-misused-promises/sourceCode 能力） |
 | [docs/spikes/taint-poc-spike5.md](docs/spikes/taint-poc-spike5.md) | spike ⑤：taint 竖切预演（CFG worklist 传播模型/sanitizer/不动点） |
+| [docs/spikes/taint-models-v0.1.md](docs/spikes/taint-models-v0.1.md) | O1b taint 模型依据（字段敏感/局部函数/sanitizer/JSX DOM 模型与语料归因） |
+| [docs/spikes/type-aware-taint-v0.1.md](docs/spikes/type-aware-taint-v0.1.md) | O1b type-aware taint spike（结论：不自研，走 oxlint `--type-aware`） |
 | [docs/upgrade/README.md](docs/upgrade/README.md) | 后续升级路线 O1~O8 详细工作计划（当前活跃规划） |
 | [docs/review-remediation-v0.1.md](docs/review-remediation-v0.1.md) | 多维度 Review 修复与优化清单（R1~R6 已落地 + 后续路线） |
 | [docs/archive/todo.md](docs/archive/todo.md) | 历史执行 Todo（M1~M3，已归档） |

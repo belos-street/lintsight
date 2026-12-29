@@ -8,9 +8,9 @@
 
 ## 特性
 
-- **双引擎，一份报告**：oxlint 内置规则面（865+）+ 自有规则 36 条（JS 轨道 27 + 引擎轨道 9），合并层按指纹去重、按 `supersedes` 消解同位置双报。
+- **双引擎，一份报告**：oxlint 内置规则面（865+）+ 自有规则 38 条（JS 轨道 27 + 引擎轨道 11），合并层按指纹去重、按 `supersedes` 消解同位置双报。
 - **污点分析带证据链**：引擎 taint 规则输出 `source → propagation → [sanitizer] → sink` 的 pathEvents 证据链，供消费方（平台/人工）研判与复核。
-- **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；6 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost，5586 文件）作为语料库基线，诊断面漂移即评审信号；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
+- **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；6 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost，5586 文件）+ React/JSX 样本 2 文件（当前语料基线 5588 文件）作为语料库基线，诊断面漂移即评审信号；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
 - **fail-open**：引擎二进制缺失或崩溃 → 自动降级纯 M1 扫描，绝不阻塞业务流水线。
 - **确定性输出**：诊断按 (file, offset, ruleId) 排序，指纹 = `sha256(ruleId + file + span + message)`，跨运行可 diff、可入库。
 - **内容哈希缓存**：oxlint（M1）诊断按文件缓存（含无诊断文件）；引擎诊断每轮基于全量扫描单元重算——降级恢复、全局图规则增量完整性、tsconfig/package.json 变更天然一致。配置/插件/type-aware 环境（tsconfig + tsgolint 版本）指纹变化自动失效；`--fix` 模式自动绕过。
@@ -22,7 +22,7 @@
 
 **lintsight 只做静态分析引擎本身与报告输出，不做服务平台功能。**
 
-- **范围内**：JS/TS/JSX/TSX/Vue 静态分析（oxlint 语法规则 + 自有规则 + Rust 引擎 taint/数据流/架构规则）、统一诊断模型、JSON / text / SARIF 2.1.0 报告输出、CLI 配置与 exit code 契约。TSX/JSX 基础扫描与解析已支持，React/JSX 专项规则与测试随 `docs/upgrade/o1-analysis-depth.md` O1b 补齐。
+- **范围内**：JS/TS/JSX/TSX/Vue SFC 静态分析（oxlint 语法规则 + 自有规则 + Rust 引擎 taint/数据流/架构规则）、统一诊断模型、JSON / text / SARIF 2.1.0 报告输出、CLI 配置与 exit code 契约。TSX/JSX 基础扫描/解析、Vue `lang="tsx|jsx"` 虚拟块、JSX 污点语义与 `no-html-injection` React/DOM sink 已支持；`config-bridge` 支持 `plugins` 透传启用 oxlint `react`/`jsx-a11y` 等内置插件。
 - **明确不做（非目标）**：SARIF 平台上传/托管、平台 API/长驻服务/worker、基线抑制同步平台、AI 研判平台、Web 控制台、LSP/IDE 插件、账号/权限/存储等平台侧能力。
 - **对外契约**：消费方拿到 JSON 或 SARIF 报告即可自行接入平台；README 中的 GitHub Actions / GitLab YAML 仅是消费示例，不是引擎交付物。
 - **规划口径**：`docs/upgrade/` 中涉及平台上传、平台协议同步等条目仅为参考 backlog，不默认进入引擎排期；引擎侧优先投入分析能力、规则质量、报告契约与性能/鲁棒性。
@@ -117,7 +117,9 @@ json 报告（`--format json` 默认输出）节选：
     "enforceExports": true
   },
   // type-aware 编排（tsgolint 缺失自动降级）
-  "typeAware": false
+  "typeAware": false,
+  // O1b：启用 oxlint 内置插件（透传 .oxlintrc.plugins；注意覆盖默认插件集，需列出全部所需插件）
+  // "plugins": ["eslint", "typescript", "unicorn", "oxc", "react", "jsx-a11y"]
 }
 ```
 
@@ -173,7 +175,7 @@ json 报告（`--format json` 默认输出）节选：
 | no-vm-dynamic-code            | `vm.runInNewContext` 等动态代码执行                     |
 | no-serve-index                | `serveIndex` 开启目录浏览（文件名/元数据暴露，CWE-548）           |
 
-### 引擎轨道（`lintsight-engine/<name>`，9 条）
+### 引擎轨道（`lintsight-engine/<name>`，11 条）
 
 | 规则                           | 检测层    | 说明                                  |
 | ---------------------------- | ------ | ----------------------------------- |
@@ -183,6 +185,8 @@ json 报告（`--format json` 默认输出）节选：
 | no-ssrf                      | taint  | 外部可控 URL 抵达服务端出站请求（CWE-918）         |
 | no-prototype-pollution-merge | taint  | 可控对象流入合并/深写目标（CWE-1321）             |
 | no-open-redirect             | taint  | 外部可控 URL 未精确校验即重定向（CWE-601）         |
+| no-html-injection            | taint  | 外部可控输入抵达 DOM/React HTML sink（CWE-79；服务端响应 sink 待独立框架模型） |
+| no-code-injection            | taint  | 外部可控输入抵达 eval/Function/vm 动态代码执行（CWE-94/95） |
 | arch-boundaries              | local  | zone 依赖方向约束（配置驱动）                   |
 | no-import-cycle              | graph  | 循环依赖（Tarjan SCC；type-only 边不计）      |
 | no-deep-import               | graph  | 绕过 package.json exports 公共 API 的深导入 |
@@ -190,6 +194,8 @@ json 报告（`--format json` 默认输出）节选：
 taint 规则的 source/propagator/sanitizer/sink 全部注册表驱动（`TaintTables`），登记期两两交叠校验；补表前按 semgrep / CodeQL 上游语料校准形态（见 rule-authoring skill）。
 
 O1a 起 source/sink 定位采用**绑定感知（strict）**：模块 API 需解析到 import/require 绑定（ESM named/default/namespace 别名、CJS 字面量 `require` 与解构、`node:` 归一、`fs/promises` 与 `fs.promises.*`）；全局 API 仅表级白名单（`fetch`、`Object.assign`）；请求/响应成员（`req.query`、`res.redirect` 等）需根符号为函数参数/解构参数或可识别 TS 类型标注（`Request`/`Response`/`Context`）。保守边界（不报）：动态 `require`、局部遮蔽、嵌套解构、`require('fs').promises.*`、ESM 命名 `promises` 成员、optional chaining/computed 成员、callee/链 TS 包装表达式、跨文件传播；tsconfig 通配别名可能把裸包归为 `Local`（详见 `docs/spikes/binding-aware-v0.1.md`）。
+
+O1b 起过程内 taint 升级：字段/属性敏感 `(SymbolId, FieldPath)`（深度 3；options `URL_KEYS` 语义保留；动态索引保守）、同文件一层局部函数摘要（参数→返回/副作用，递归截断）、`parseInt`/`parseFloat`/`Number` 数值 sanitizer、JSX 属性/子表达式语义与 React `dangerouslySetInnerHTML` / DOM `innerHTML` / `document.write` sink（服务端响应 sink 经 FP 评审后未纳入 O1b）；合并层支持 engine→JS 与 engine→engine `supersedes` 消解（`no-html-injection` 抑制同位置 `no-innerhtml-assignment`，`no-code-injection` 抑制同位置 `no-eval`）；回调重放使用 span→node 索引；详情与模型依据见 `docs/spikes/taint-models-v0.1.md`，type-aware 结论见 `docs/spikes/type-aware-taint-v0.1.md`。
 
 ## CLI 参考
 
@@ -281,10 +287,10 @@ bun run bench           # hyperfine 万行基准：<10s 硬门禁 + 引擎/端�
 
 ```bash
 bun install
-bun run test          # 全部 Bun 测试（自动构建规则集产物；当前 186 用例）
+bun run test          # 全部 Bun 测试（自动构建规则集产物；当前 195 用例）
 bun run lint          # dev-lint（0 警告基线）
 bun run format        # oxfmt
-bun run test:rust     # Rust 引擎测试（当前 54 用例）
+bun run test:rust     # Rust 引擎测试（当前 101 用例）
 bun run lint:rust     # cargo clippy --all-targets -- -D warnings
 cargo fmt --manifest-path crates/lintsight-engine/Cargo.toml -- --check
 ```
@@ -335,7 +341,7 @@ cargo fmt --manifest-path crates/lintsight-engine/Cargo.toml -- --check
 ## 状态与路线图
 
 - **M1（oxlint 基座 + Bun 封装）**：已完成——7 个执行切片 + 3 个真实项目试用（127 文件 / 43 诊断 / 误报标注反哺 2 条规则行为）。
-- **M2（Rust 深度引擎）**：已完成——sidecar 协议、CFG taint 引擎、5 条 taint 规则 + `no-eval` + 3 条治理规则（共 9 条引擎规则）、双报消解、SARIF、rayon 并行（当前基准 1.46M LOC/s）；M2.7 精度批次（测试文件豁免 -89% 凭证噪音、taint 边界补齐、消解对扩充、架构能力 3 项）收官。
+- **M2（Rust 深度引擎）**：已完成——sidecar 协议、CFG taint 引擎、7 条 taint 规则 + `no-eval` + 3 条治理规则（共 11 条引擎规则）、双报消解、SARIF、rayon 并行（当前基准 1.46M LOC/s）；M2.7 精度批次（测试文件豁免 -89% 凭证噪音、taint 边界补齐、消解对扩充、架构能力 3 项）收官；O1a 绑定感知 + O1b 字段/局部函数/JSX 增强已落地。
 - **M3（最小收口）**：已完成——SARIF 消费面补强（codeFlows / relatedLocations / partialFingerprints）、GitLab/GitHub CI 集成样例与二进制分发说明、juice-shop 召回率 17/26（静态可对照面 65%）；2026-12-28 Review 修复（缓存正确性、错误路径 exit 2、子进程超时、协议校验、跨平台路径、clippy/文档门禁，见 [review-remediation-v0.1.md](docs/review-remediation-v0.1.md)）。
 - **后续增强（2026-12-29）**：引擎 `--concurrency` 参数、`lintsight migrate --from eslint` v0、Rust 引擎按 `rules/` / `taint/` / `analysis/` 模块化拆分；后续路线见 [docs/upgrade/README.md](docs/upgrade/README.md)（O1\~O8 计划，平台向能力仅参考 backlog）。
 - **远期占位（不排期）**：L4 跨过程调用图与跨文件 taint、type-aware taint 增强、LSP/IDE 集成 alpha、高级 fixer 策略、平台化闭环、基线抑制与平台对接协议。

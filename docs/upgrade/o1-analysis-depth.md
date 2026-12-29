@@ -7,11 +7,11 @@
 
 | 能力 | 当前实现 | 主要边界 |
 | --- | --- | --- |
-| source/sink 识别 | `TaintTables` 以 `(obj, func)` 名字表匹配（`rules/taint/*.rs`），`taint/resolve.rs::member_name` 取链末两段 | 未做 import/绑定解析；自定义同名 `exec`/`axios` 可能误报；命名导入别名（`import { join } from 'path'` 以外形态）、CJS require 绑定不完整 |
-| member source | `("req","query")` 等相邻段对 + `REQUEST_SCOPE_NAMES` 解构回退 | 任意 `foo.req.query` 同模式命中；无请求对象来源/作用域判定 |
-| 污点传播 | CFG 块前向 worklist + `SymbolId` 污染集；tuple 拼接/模板串/解构/for-of/回调迭代/索引/options 对象 | 无字段级（`obj.a` vs `obj.b`）区分；回调重放按 span 全量扫节点（性能热点）；无函数返回值/局部函数摘要 |
+| source/sink 识别 | O1a 起 `TaintTables` + 绑定感知 strict 解析（ESM/CJS/require/解构、`node:`/`fs/promises`、框架参数角色、tsconfig paths）；O1b 起 JSX/DOM sink | 动态 `require`、optional chaining/computed、TS 包装 callee、跨文件模块别名仍保守不报 |
+| member source | 参数/解构/TS 类型标注角色 + 字段路径 `(SymbolId, FieldPath)`（深度 3；options `URL_KEYS`）；局部解构/任意对象不匹配 | 跨文件请求对象/框架中间件派生、动态字段链仍保守 |
+| 污点传播 | CFG worklist + `(SymbolId, FieldPath)` 污染集 + 一层局部函数摘要 + span→node 回调索引；模板串/解构/for-of/回调/索引/options 对象 | 字段深度截断、赋值后旧污染不清除（单调只增）、嵌套局部函数不展开；无跨文件 |
 | 过程间/跨文件 | 无；引擎只对单个文件独立 `analyze_file` | 无调用图；`PathEvent` 协议当前无 `file` 字段（`crates/lintsight-engine/src/protocol.rs`） |
-| 规则面 | 5 条 taint 规则 + `no-eval` + 3 条治理规则 | 无字段敏感/跨文件后，真实应用的「A 文件 source → B 文件 sink」类缺陷漏报 |
+| 规则面 | **11 条**（7 条 taint：path-traversal / command-injection / ssrf / prototype-pollution-merge / open-redirect / no-html-injection / no-code-injection；1 条 syntax：no-eval；3 条治理：arch-boundaries / no-import-cycle / no-deep-import） | 真实应用的「A 文件 source → B 文件 sink」类缺陷漏报（O1c） |
 
 ## 2. 总目标
 
@@ -21,7 +21,7 @@
 
 ## 2.1 引擎 checker 扩展计划（规则面）
 
-**口径**：当前引擎规则 **9 条**（5 条 taint：path-traversal / command-injection / ssrf / prototype-pollution-merge / open-redirect；1 条 syntax：no-eval；3 条治理：arch-boundaries / no-import-cycle / no-deep-import）。数量少是有意分工：oxlint 负责 865+ 语法/风格/正确性规则，JS 轨道补充 27 条 P0 语法安全规则，**Rust 引擎只做「oxlint 静态语法做不了」的 CFG/taint/图/架构规则**，不以规则数量对标 865+。
+**口径**：当前引擎规则 **11 条**（7 条 taint：path-traversal / command-injection / ssrf / prototype-pollution-merge / open-redirect / no-html-injection / no-code-injection；1 条 syntax：no-eval；3 条治理：arch-boundaries / no-import-cycle / no-deep-import）。数量少是有意分工：oxlint 负责 865+ 语法/风格/正确性规则，JS 轨道补充 27 条 P0 语法安全规则，**Rust 引擎只做「oxlint 静态语法做不了」的 CFG/taint/图/架构规则**，不以规则数量对标 865+。
 
 **checker backlog**（按投入产出与依赖排序；每条新规则继承现有注册表/`falsePositives`/语料门禁）：
 
@@ -46,9 +46,11 @@
 
 **推进节奏**：每个分析里程碑（O1a/O1b/O1c）允许附带 1~2 条高价值新规则，但不为凑数量堆规则；质量门禁（FP 预算、语料基线、证据链完整）优先于规则数。
 
+> 进展（2026-12-29，O1b）：P0 首批已落地 `no-html-injection`（DOM `innerHTML`/`outerHTML` + `document.write` + React `dangerouslySetInnerHTML`；服务端响应 sink 经 FP 评审后留待独立框架模型）与 `no-code-injection`（`eval`/`Function`/`node:vm`，同位置 `supersedes` 抑制 `no-eval`），带绑定感知 + 字段/局部函数/JSX 能力与独立表/注册表/语料归因；其余 P0/P1/P2 backlog 保留待排期（`no-sql-injection` 需独立 DB/ORM 接收者框架模型评审）。
+
 ## 2.2 TSX/JSX 支持计划（纳入 O1b，不作为独立大项）
 
-**现状（2026-12-29 核对）**：
+**O1b 前现状（2026-12-29 核对；以下缺口已在本 O1b 完成，见下方工作项与验收）**：
 - `packages/lintsight-cli/src/pipeline.ts` 的 `SCAN_EXTS` 已包含 `.tsx` / `.jsx`；
 - `crates/lintsight-engine/src/context.rs` 用 `SourceType::from_path(rel_path)`，oxc parser 按扩展名支持 TSX/JSX（JSX 也支持）；
 - `lintsight-vue-processor` 支持 `<script lang="tsx|jsx">` 虚拟块；图规则扩展名剥离已覆盖 `.tsx/.jsx`；
@@ -57,15 +59,15 @@
 **目标**：把「能被扫描」升级为「有测试契约、有 JSX 语义模型、有对应安全规则」的一等支持；不新增解析器（继续复用 oxc/oxlint，遵守铁律 1/2/3）。
 
 **工作项**
-- [ ] **基础解析/扫描回归**：新增 `fixtures/tsx/`、`fixtures/jsx/` 契约用例（合法 TSX/JSX；注意 `.jsx` 不含 TS 类型注解）；补 CLI pipeline 扫描测试、引擎 `context.rs`/`no-eval` 等 TSX/JSX 解析测试、Vue `lang="tsx"` 虚拟块测试。
-- [ ] **配置面**：`config-bridge` 增加可选 `plugins?: string[]`（校验后透传到 `.oxlintrc.plugins`），允许启用 oxlint 的 `react`/`jsx-a11y` 等插件；若只依赖默认插件则文档化边界。是否写入 `builtinMapping` 默认集需评审（避免破坏现状语料基线）。
-- [ ] **JSX 语义模型**：`taint/eval.rs` 支持 JSX 属性/子表达式传播（如 `dangerouslySetInnerHTML={{ __html: req.query.x }}`、`<a href={req.query.url}>`、JSX expression container）；`taint/resolve.rs` 解析 JSX 组件/属性绑定（React/Preact/Next 常见组件形态按框架表登记）。
-- [ ] **JSX/React 规则补位**（接在 §2.1 checker backlog）：
+- [x] **基础解析/扫描回归**：新增 `fixtures/tsx/`、`fixtures/jsx/` 契约用例（合法 TSX/JSX；注意 `.jsx` 不含 TS 类型注解）；补 CLI pipeline 扫描测试、引擎 `context.rs`/`no-eval` 等 TSX/JSX 解析测试、Vue `lang="tsx"` 虚拟块测试。
+- [x] **配置面**：`config-bridge` 增加可选 `plugins?: string[]`（校验后透传到 `.oxlintrc.plugins`），允许启用 oxlint 的 `react`/`jsx-a11y` 等插件；若只依赖默认插件则文档化边界。是否写入 `builtinMapping` 默认集需评审（避免破坏现状语料基线）——本批不写默认集，仅透传用户显式配置。
+- [x] **JSX 语义模型**：`taint/eval.rs` 支持 JSX 属性/子表达式传播（如 `dangerouslySetInnerHTML={{ __html: req.query.x }}`、`<a href={req.query.url}>`、JSX expression container）；`taint/resolve.rs` 解析 JSX 组件/属性绑定（React/Preact/Next 常见组件形态按框架表登记）。
+- [x] **JSX/React 规则补位**（接在 §2.1 checker backlog）：
   - `lintsight-engine/no-html-injection` 增加 React `dangerouslySetInnerHTML` / DOM `innerHTML` sink 模型（与 M1 语法版互补）；
-  - 评估 oxlint react 插件已端口规则（如 `react/no-danger` 等）优先复用，不自研重复规则（铁律 3 同理：type-aware/生态已有规则不重复造）；
-  - 可选：`href/src` 的 `javascript:` 协议与 `target="_blank"` 安全属性检查，按规则提案与误报门禁决定是否新增。
-- [ ] **测试与语料**：TSX/JSX fixture + RuleTester/引擎单测；增加至少一个 React/JSX 风格小语料样本（不引大依赖）跑 `corpus:check` 归因；在命令验证中特意用 `.jsx` 含 TS 注解的负例锁定「解析错误归类」行为。
-- **验收标准**：CLI 扫描 `.tsx/.jsx` 无解析错误且能命中规则自有诊断；JSX 专项规则/语法路径有测试；`plugins` 配置校验/翻译测试；`bun run test`、`cargo test`、`corpus:check` 全绿；README 支持矩阵更新为「JS/TS/JSX/TSX/Vue SFC（基础支持，React 专项规则随 O1b）」。
+  - 评估 oxlint react 插件已端口规则（如 `react/no-danger` 等）优先复用，不自研重复规则（铁律 3 同理：type-aware/生态已有规则不重复造）——通过 `plugins` 透传启用，不重复实现语法版；
+  - 可选：`href/src` 的 `javascript:` 协议与 `target="_blank"` 安全属性检查，按规则提案与误报门禁决定是否新增——本批评估后不默认新增（避免宽表误报），保留 backlog。
+- [x] **测试与语料**：TSX/JSX fixture + RuleTester/引擎单测；增加至少一个 React/JSX 风格小语料样本（不引大依赖）跑 `corpus:check` 归因；在命令验证中特意用 `.jsx` 含 TS 注解的负例锁定「解析错误归类」行为（`corpus/react-sample/` + `packages/lintsight-cli/test/tsx-jsx.test.ts`）。
+- **验收标准**：CLI 扫描 `.tsx/.jsx` 无解析错误且能命中规则自有诊断；JSX 专项规则/语法路径有测试；`plugins` 配置校验/翻译测试；`bun run test`、`cargo test`、`corpus:check` 全绿；README 支持矩阵更新为「JS/TS/JSX/TSX/Vue SFC（基础支持 + O1b React/DOM 规则）」。
 
 ## 3. O1a：绑定感知解析（先做，预估 5~10 人日）
 
@@ -95,22 +97,24 @@
 
 ## 4. O1b：过程内增强（预估 8~15 人日）
 
+> 状态（2026-12-29）：✅ **已完成**（字段敏感 + 局部函数 + 回调索引 + sanitizer/框架模型 + TSX/JSX + 首批 2 条 checker；证据见 `docs/spikes/taint-models-v0.1.md`、`docs/spikes/type-aware-taint-v0.1.md`）。
+
 **目标**：把过程内 taint 从「变量级」推到「字段/路径级 + 常用框架模型」，并评估 type-aware taint 可用性。
 
 **工作项**
-- [ ] 字段/属性敏感传播（`taint/`）：
+- [x] 字段/属性敏感传播（`taint/`）：
   - `BlockState` 污染集从 `SymbolId` 扩展为 `(SymbolId, FieldPath)`（字段链有限深度，如 2~3 层），支持 `req.body.user.name`、`const { user } = req.body`、对象字面量 `{ url: tainted }` 的精确传播。
   - 保留 options 对象 URL_KEYS 语义为字段敏感的封装；避免把整个 `req.body` 污染传播到无关字段。
   - 索引访问 `files[i]` 仍按容器污染（动态键默认保守）。
-- [ ] 局部函数/回调摘要：
+- [x] 局部函数/回调摘要：
   - `function sanitize(x)`/箭头函数在同文件被调用时，基于参数→返回值/副作用建立摘要（仅同文件、一层；递归用不动点截断）。
   - 替换当前 `replay_callback_body` 的全量节点扫描：为 `FileContext` 建 span→node 索引（按 body range 二分或预分组），解决 O6 的 O(n²) 热点。
-- [ ] 框架/sanitizer 模型扩展（`rules/taint/*.rs` 表 + `docs/spikes/` 依据）：
-  - 依据 semgrep-rules / CodeQL 语料补表（遵守 rule-authoring skill 的补表纪律：登记期交叠校验、过宽 source 备案不吸收）。
-  - sanitize 例：`path.basename`（已有）、`parseInt`/`Number`/白名单校验器（仅当类型/范围可判定）；框架：Express/Koa/Hono 请求源、`res.redirect` 等。
-- [ ] type-aware taint spike（`docs/spikes/type-aware-taint-v0.1.md`）：
+- [x] 框架/sanitizer 模型扩展（`rules/taint/*.rs` 表 + `docs/spikes/` 依据）：
+  - 依据 semgrep-rules / CodeQL 语料补表（遵守 rule-authoring skill 的补表纪律：登记期交叠校验、过宽 source 备案不吸收）——模型口径与边界见 `docs/spikes/taint-models-v0.1.md`。
+  - sanitize 例：`path.basename`（已有）、`parseInt`/`Number`/白名单校验器（仅当类型/范围可判定）；框架：Express/Koa/Hono 请求源、`res.redirect` 等——新增 `parseInt`/`parseFloat`/`Number` 数值 sanitizer；其余白名单校验器按局部函数摘要/保守边界处理。
+- [x] type-aware taint spike（`docs/spikes/type-aware-taint-v0.1.md`）：
   - 评估如何在引擎侧消费 tsgolint 类型事实（当前只做 oxlint `--type-aware` 编排，铁律 3 禁止自实现 type-aware 规则）；
-  - 若不满足铁律边界，明确记录为「不自研，走 oxlint type-aware 规则」并关闭该方向。
+  - 若不满足铁律边界，明确记录为「不自研，走 oxlint type-aware 规则」并关闭该方向（已按此结论关闭）。
 - **验收标准**：新增字段敏感/局部函数用例 ≥15 个；`cargo test`、`bun run test` 全绿；corpus 基线漂移逐条说明（允许新增真阳性/去除 FP，不得有未归因漂移）；回调重放基准无回退。
 
 ## 5. O1c：调用图 + 跨过程/跨文件 taint（预估 15~30 人日，先设计再实现）
