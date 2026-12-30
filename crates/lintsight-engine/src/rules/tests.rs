@@ -1491,3 +1491,102 @@ fn arch_alias_via_tsconfig_paths() {
     );
     assert!(out.is_empty());
 }
+
+// —— O5 鲁棒性：worklist 预算哨兵 / 回调递归深度 / 解析边界输入 ——
+
+#[test]
+fn worklist_budget_guard_triggers_and_normal_loop_converges() {
+    let allocator = oxc_allocator::Allocator::default();
+    crate::context::with_context(&allocator, "a.ts", READDIR_JOIN_READ, |ctx| {
+        // 正常预算：回边不动点收敛，命中 sink 且不触限
+        let (hits, hit_limit) = crate::taint::run_with_budget(ctx, &PATH_TRAVERSAL_TABLES, 10_000);
+        assert_eq!(hits.len(), 1);
+        assert!(!hit_limit, "正常 loop 不应触发 max_iters 哨兵");
+
+        // 预算 0/1：哨兵必须立刻截断返回，不挂起
+        let (_, hit_zero) = crate::taint::run_with_budget(ctx, &PATH_TRAVERSAL_TABLES, 0);
+        assert!(hit_zero, "预算 0 应立即触限");
+        let (_, hit_one) = crate::taint::run_with_budget(ctx, &PATH_TRAVERSAL_TABLES, 1);
+        assert!(hit_one, "多基本块 loop 在预算 1 时应触限");
+    });
+}
+
+fn nested_callback_source(depth: usize) -> String {
+    // 每一层容器都是上一层回调参数（污染只能沿嵌套重放链传递），
+    // 避免顶层并列遍历其他 map 调用绕过递归深度限制。
+    let mut src =
+        String::from("import fs from 'node:fs'\nconst files = fs.readdirSync('./data')\nfiles");
+    for i in 0..depth {
+        src.push_str(&format!(".map((a{i}) => "));
+        if i + 1 == depth {
+            src.push_str(&format!("fs.readFileSync(a{i})"));
+        } else {
+            src.push_str(&format!("a{i}"));
+        }
+    }
+    for _ in 0..depth {
+        src.push(')');
+    }
+    src.push('\n');
+    src
+}
+
+#[test]
+fn replay_callback_body_recursion_depth_is_bounded() {
+    let depth = crate::taint::MAX_CALLBACK_DEPTH;
+    assert!(depth >= 2);
+    assert_eq!(
+        traversal_hits(&nested_callback_source(depth)).len(),
+        1,
+        "限内嵌套回调应正常传播命中"
+    );
+    assert!(
+        traversal_hits(&nested_callback_source(depth + 2)).is_empty(),
+        "超过回调递归深度上限应保守截断（不栈溢出/不无限递归）"
+    );
+}
+
+fn analyze_default_file(path: &str, source: &str) -> Vec<crate::protocol::Diagnostic> {
+    let allocator = oxc_allocator::Allocator::default();
+    let rules = registry(None, &[], None);
+    crate::analyze::analyze_file(&allocator, path, source, rules.as_slice(), &[], false).diagnostics
+}
+
+#[test]
+fn boundary_source_inputs_do_not_panic() {
+    let depth = 200;
+    let mut deep = String::new();
+    deep.push_str(&format!(
+        "const a = {}1{};\n",
+        "(".repeat(depth),
+        ")".repeat(depth)
+    ));
+    deep.push_str(&format!(
+        "const b = {}1{};\n",
+        "[".repeat(depth),
+        "]".repeat(depth)
+    ));
+    deep.push_str(&format!(
+        "const c = {}1{};\n",
+        "{x:".repeat(depth),
+        "}".repeat(depth)
+    ));
+    deep.push_str(&format!(
+        "const d = {}1{};\n",
+        "a ? 1 : (".repeat(depth),
+        ")".repeat(depth)
+    ));
+    let long_line = format!("const s = '{}'\n", "a".repeat(100_000));
+    let invalid = "function {{{ const = ; @@@\nexport default (\n";
+    let cases: [(&str, &str); 5] = [
+        ("empty", ""),
+        ("comments-only", "// only comment\n/* block */\n"),
+        ("long-single-line", &long_line),
+        ("deep-nested-200", &deep),
+        ("invalid-syntax", invalid),
+    ];
+    for (name, source) in cases {
+        let diags = analyze_default_file("a.ts", source);
+        assert!(diags.is_empty(), "{name} 不应产生诊断或 panic");
+    }
+}

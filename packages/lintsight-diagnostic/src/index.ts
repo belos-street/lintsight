@@ -134,26 +134,60 @@ export const INTERNAL_PARSE_ERROR_RULE_ID = 'internal/parse-error'
 
 const PLUGIN_ERROR_MARKER = 'Error running JS plugin'
 
+function isSpanValue(v: unknown): v is OxlintSpan {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false
+  const s = v as Record<string, unknown>
+  return (
+    typeof s.offset === 'number' &&
+    typeof s.length === 'number' &&
+    typeof s.line === 'number' &&
+    typeof s.column === 'number' &&
+    Number.isFinite(s.offset) &&
+    Number.isFinite(s.length) &&
+    Number.isFinite(s.line) &&
+    Number.isFinite(s.column)
+  )
+}
+
 export function normalizeDiagnostics(
   output: OxlintJsonOutput,
   projectRoot: string
 ): NormalizedDiagnostic[] {
-  return output.diagnostics.map((d) => {
+  // O5：oxlint 对读入失败文件（如非 UTF-8）会输出无 filename/无 labels 的诊断；
+  // 这类条目无法定位文件，防御性跳过（不因单文件 I/O 问题崩溃整轮扫描）。
+  return output.diagnostics.flatMap((d) => {
+    if (
+      typeof d !== 'object' ||
+      d === null ||
+      typeof d.message !== 'string' ||
+      typeof d.filename !== 'string' ||
+      d.filename.length === 0
+    ) {
+      return []
+    }
+    const rawCode = typeof d.code === 'string' ? d.code : undefined
     let ruleId: string
-    if (d.code) {
-      ruleId = normalizeRuleId(d.code)
+    if (rawCode) {
+      ruleId = normalizeRuleId(rawCode)
     } else if (d.message.includes(PLUGIN_ERROR_MARKER)) {
       ruleId = INTERNAL_PLUGIN_ERROR_RULE_ID
     } else {
       ruleId = INTERNAL_PARSE_ERROR_RULE_ID
     }
-    return {
-      ruleId,
-      severity: ruleId === TYPE_AWARE_ERROR_RULE_ID ? 'info' : d.severity,
-      message: d.message,
-      file: normalizeFilePath(d.filename, projectRoot),
-      span: d.labels[0]?.span ?? { offset: 0, length: 0, line: 0, column: 0 }
-    }
+    const severity = typeof d.severity === 'string' ? d.severity : 'error'
+    const labels = Array.isArray(d.labels) ? d.labels : []
+    const rawSpan = labels[0]?.span
+    return [
+      {
+        ruleId,
+        severity: ruleId === TYPE_AWARE_ERROR_RULE_ID ? 'info' : severity,
+        message: d.message,
+        file: normalizeFilePath(d.filename, projectRoot),
+        span: isSpanValue(rawSpan)
+          ? rawSpan
+          : { offset: 0, length: 0, line: 0, column: 0 }
+      }
+    ]
   })
 }
 

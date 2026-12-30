@@ -21,7 +21,7 @@ use super::state::{
     collapse_to_whole, merge_fact_chains, normalize_facts, BlockState, FieldPath, TaintFact,
     TaintValue,
 };
-use super::{event_owned, EventKind, SinkHit, TaintTables};
+use super::{event_owned, EventKind, SinkHit, TaintTables, MAX_CALLBACK_DEPTH};
 use crate::context::FileContext;
 use crate::context::{FrameworkIndex, LocalFunctionIndex};
 use crate::protocol::PathEvent;
@@ -33,6 +33,8 @@ pub(crate) struct Analyzer<'a, 't> {
     pub(crate) local_fns: &'a LocalFunctionIndex,
     /// 局部函数重放深度（0 = 顶层；>0 时不再展开局部函数调用：仅同文件一层，递归截断）
     pub(crate) call_depth: u8,
+    /// 回调体重放递归深度（O5：嵌套 map/forEach 回调上限 MAX_CALLBACK_DEPTH）
+    pub(crate) callback_depth: usize,
     /// 当前 CFG 块内已重放过的局部调用点（span.start）→ 避免 eval 与 process_node 重复执行
     pub(crate) processed_local_calls: BTreeSet<u32>,
     pub(crate) hits: Vec<SinkHit>,
@@ -95,6 +97,33 @@ fn bind_pattern_facts(pattern: &BindingPattern, facts: &[TaintFact], state: &mut
         BindingPattern::AssignmentPattern(ap) => {
             bind_pattern_facts(&ap.left, facts, state);
         }
+    }
+}
+
+fn collect_pattern_symbols(pattern: &BindingPattern, symbols: &mut BTreeSet<u32>) {
+    match pattern {
+        BindingPattern::BindingIdentifier(bi) => {
+            if let Some(sym) = bi.symbol_id.get() {
+                symbols.insert(sym.index() as u32);
+            }
+        }
+        BindingPattern::ObjectPattern(obj) => {
+            for prop in &obj.properties {
+                collect_pattern_symbols(&prop.value, symbols);
+            }
+            if let Some(rest) = &obj.rest {
+                collect_pattern_symbols(&rest.argument, symbols);
+            }
+        }
+        BindingPattern::ArrayPattern(arr) => {
+            for elem in arr.elements.iter().flatten() {
+                collect_pattern_symbols(elem, symbols);
+            }
+            if let Some(rest) = &arr.rest {
+                collect_pattern_symbols(&rest.argument, symbols);
+            }
+        }
+        BindingPattern::AssignmentPattern(ap) => collect_pattern_symbols(&ap.left, symbols),
     }
 }
 
@@ -320,12 +349,16 @@ impl<'a, 't> Analyzer<'a, 't> {
     }
 
     /// 回调函数体重放：容器污染 → 回调参数继承 → 以派生态重放体内节点。
+    /// 嵌套回调递归深度上限 `MAX_CALLBACK_DEPTH`（O5：超限保守截断，防栈溢出）。
     fn replay_callback_body(
         &mut self,
         cb: &'a Expression<'a>,
         facts: &[TaintFact],
         state: &mut BlockState,
     ) {
+        if self.callback_depth >= MAX_CALLBACK_DEPTH {
+            return;
+        }
         let (params, body_span) = match cb {
             Expression::ArrowFunctionExpression(arrow) => (&arrow.params, arrow.body.span()),
             Expression::FunctionExpression(func) => match &func.body {
@@ -334,17 +367,24 @@ impl<'a, 't> Analyzer<'a, 't> {
             },
             _ => return,
         };
+        // 回调参数是回调局部符号：只注入派生态，重放结束不回写外层状态，
+        // 避免顶层 block_nodes 线性遍历后续嵌套回调时绕过嵌套深度限制。
+        let mut inner = state.clone();
+        let mut callback_symbols: BTreeSet<u32> = BTreeSet::new();
         for p in &params.items {
-            bind_pattern_facts(&p.pattern, facts, state);
+            bind_pattern_facts(&p.pattern, facts, &mut inner);
+            collect_pattern_symbols(&p.pattern, &mut callback_symbols);
         }
         if let Some(rest) = &params.rest {
-            bind_pattern_facts(&rest.rest.argument, facts, state);
+            bind_pattern_facts(&rest.rest.argument, facts, &mut inner);
+            collect_pattern_symbols(&rest.rest.argument, &mut callback_symbols);
         }
-        let mut inner = state.clone();
+        self.callback_depth += 1;
         for nid in self.ctx.nodes_in_span(body_span) {
             self.process_node(nid, &mut inner);
         }
-        state.merge_from(&inner);
+        self.callback_depth -= 1;
+        state.merge_excluding(&inner, &callback_symbols);
     }
 
     /// 局部函数一层重放：参数←实参污点，执行体内节点（副作用 sink/外层赋值），返回返回污点。

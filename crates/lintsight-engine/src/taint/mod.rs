@@ -52,6 +52,10 @@ use eval::Analyzer;
 use resolve::ResolvedTarget;
 use state::BlockState;
 
+/// 回调体重放最大递归深度（O5）：避免嵌套 map/forEach 回调递归重放导致栈溢出；
+/// 超限按保守截断（宁可漏报不可挂起/崩溃）。
+pub(crate) const MAX_CALLBACK_DEPTH: usize = 8;
+
 /// 函数表条目：(命名空间对象, 方法名)，如 ("fs", "readdirSync")。按名字匹配——
 /// 不解析 import 绑定（v0 边界，见模块文档）。
 type FuncKey = (&'static str, &'static str);
@@ -281,7 +285,11 @@ pub struct SinkHit {
     pub events: Vec<PathEvent>,
 }
 
-pub fn run(ctx: &FileContext, tables: &TaintTables) -> Vec<SinkHit> {
+fn run_with_budget_inner(
+    ctx: &FileContext,
+    tables: &TaintTables,
+    max_iters_override: Option<usize>,
+) -> (Vec<SinkHit>, bool) {
     tables
         .validate()
         .expect("taint tables 交叠（登记期必须拦截）");
@@ -293,6 +301,7 @@ pub fn run(ctx: &FileContext, tables: &TaintTables) -> Vec<SinkHit> {
         framework: ctx.framework(),
         local_fns: ctx.local_functions(),
         call_depth: 0,
+        callback_depth: 0,
         processed_local_calls: std::collections::BTreeSet::new(),
         hits: Vec::new(),
     };
@@ -301,12 +310,14 @@ pub fn run(ctx: &FileContext, tables: &TaintTables) -> Vec<SinkHit> {
     let mut out_state: BTreeMap<u32, BlockState> = BTreeMap::new();
     let mut worklist: Vec<u32> = (0..cfg.basic_blocks.len() as u32).collect();
     let mut iterations = 0usize;
-    let max_iters = 64 * cfg.basic_blocks.len().max(1);
+    let max_iters = max_iters_override.unwrap_or_else(|| 64 * cfg.basic_blocks.len().max(1));
+    let mut hit_iteration_limit = false;
 
     while let Some(block) = worklist.pop() {
         iterations += 1;
         if iterations > max_iters {
             // 不动点超限 = 状态机异常；宁可漏报不可死循环（fail-safe，对齐 M2-DR3 精神）
+            hit_iteration_limit = true;
             break;
         }
         let mut state = in_state.remove(&block).unwrap_or_default();
@@ -334,5 +345,20 @@ pub fn run(ctx: &FileContext, tables: &TaintTables) -> Vec<SinkHit> {
         }
     }
 
-    analyzer.hits
+    (analyzer.hits, hit_iteration_limit)
+}
+
+pub fn run(ctx: &FileContext, tables: &TaintTables) -> Vec<SinkHit> {
+    let (hits, _) = run_with_budget_inner(ctx, tables, None);
+    hits
+}
+
+/// O5 测试钩子：显式预算触发 max_iters 哨兵（返回 hits + 是否触限）
+#[cfg(test)]
+pub(crate) fn run_with_budget(
+    ctx: &FileContext,
+    tables: &TaintTables,
+    max_iters: usize,
+) -> (Vec<SinkHit>, bool) {
+    run_with_budget_inner(ctx, tables, Some(max_iters))
 }

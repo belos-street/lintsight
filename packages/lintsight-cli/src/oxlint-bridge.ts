@@ -61,6 +61,19 @@ export interface OxlintRunResult {
   output: OxlintJsonOutput | null
 }
 
+/** O5 结构校验：JSON 可解析但形状不对（diagnostics 非数组 / number_of_files 非法）
+ * 视为协议损坏 → output=null（pipeline exit 2）。 */
+function isOxlintJsonOutput(v: unknown): v is OxlintJsonOutput {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false
+  const o = v as Record<string, unknown>
+  return (
+    Array.isArray(o.diagnostics) &&
+    typeof o.number_of_files === 'number' &&
+    Number.isInteger(o.number_of_files) &&
+    o.number_of_files >= 0
+  )
+}
+
 export async function runOxlint(
   paths: string[],
   opts: {
@@ -112,7 +125,8 @@ export async function runOxlint(
     let output: OxlintJsonOutput | null = null
     if (stdout.trim().startsWith('{')) {
       try {
-        output = JSON.parse(stdout) as OxlintJsonOutput
+        const parsed: unknown = JSON.parse(stdout)
+        output = isOxlintJsonOutput(parsed) ? parsed : null
       } catch {
         output = null
       }

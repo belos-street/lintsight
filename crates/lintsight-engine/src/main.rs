@@ -58,15 +58,32 @@ fn parse_concurrency(args: &[String]) -> Result<Option<usize>, String> {
     Ok(Some(n))
 }
 
+/// `--root <dir>` 解析（缺省 cwd）；显式给值但缺目录参数时报错（exit 2）。
+fn parse_root_arg(args: &[String]) -> Result<Option<std::path::PathBuf>, String> {
+    let Some(i) = args.iter().position(|a| a == "--root") else {
+        return Ok(None);
+    };
+    let Some(v) = args.get(i + 1) else {
+        return Err("--root requires a directory".into());
+    };
+    Ok(Some(std::path::PathBuf::from(v)))
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let concurrency = parse_concurrency(&args).unwrap_or_else(|e| protocol::fatal(&e));
-    let root = args
-        .iter()
-        .position(|a| a == "--root")
-        .and_then(|i| args.get(i + 1))
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::env::current_dir().expect("cwd"));
+    let root = parse_root_arg(&args)
+        .unwrap_or_else(|e| protocol::fatal(&e))
+        .unwrap_or_else(|| {
+            std::env::current_dir()
+                .unwrap_or_else(|e| protocol::fatal(&format!("cwd unavailable: {e}")))
+        });
+    if !root.is_dir() {
+        protocol::fatal(&format!(
+            "--root is not an existing directory: {}",
+            root.display()
+        ));
+    }
 
     let mut stdin = String::new();
     io::stdin()
@@ -237,5 +254,16 @@ mod tests {
         assert!(parse_concurrency(&args(&["--concurrency", "0"])).is_err());
         assert!(parse_concurrency(&args(&["--concurrency", "abc"])).is_err());
         assert!(parse_concurrency(&args(&["--concurrency=-1"])).is_err());
+    }
+
+    #[test]
+    fn root_arg_parsing_and_missing_value() {
+        use super::parse_root_arg;
+        assert_eq!(parse_root_arg(&args(&[])), Ok(None));
+        assert_eq!(
+            parse_root_arg(&args(&["--root", "/tmp"])),
+            Ok(Some(std::path::PathBuf::from("/tmp")))
+        );
+        assert!(parse_root_arg(&args(&["--root"])).is_err());
     }
 }

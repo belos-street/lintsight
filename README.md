@@ -290,12 +290,13 @@ bun run bench           # hyperfine 万行基准：<10s 硬门禁 + 引擎/端�
 
 ```bash
 bun install
-bun run test          # 全部 Bun 测试（自动构建规则集产物；当前 213 用例）
+bun run test          # 全部 Bun 测试（自动构建规则集产物；当前 229 用例）
 bun run lint          # dev-lint（0 警告基线）
 bun run format        # oxfmt
-bun run test:rust     # Rust 引擎测试（当前 101 用例）
+bun run test:rust     # Rust 引擎测试（当前 109 用例）
 bun run lint:rust     # cargo clippy --all-targets -- -D warnings
 cargo fmt --manifest-path crates/lintsight-engine/Cargo.toml -- --check
+bun run robustness:smoke  # O5 固定种子全链路健壮性 smoke
 ```
 
 写规则前必读 `.agents/skills/rule-authoring`（用例先行 → meta 完备 → 语料库门禁 → 注册表登记）；动 oxlint 配置 / spike / 升级前必读 `.agents/skills/oxc-toolchain`。

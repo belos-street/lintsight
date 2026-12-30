@@ -115,6 +115,7 @@ bun run corpus:check        # 语料库基线：全量扫描 + 双报率 0 断�
 | [docs/design/rule-sdk-rfc-v0.1.md](docs/design/rule-sdk-rfc-v0.1.md) | rule-sdk 接口 RFC（T1.0a，待评审） |
 | [docs/design/fingerprint-v2-v0.1.md](docs/design/fingerprint-v2-v0.1.md) | O4 指纹 v2 设计（候选 A 上下文指纹/字段名/稳定性实验/迁移） |
 | [docs/design/sarif-compliance-v0.1.md](docs/design/sarif-compliance-v0.1.md) | O3 本地 SARIF 2.1.0 合规（官方 schema vendor/校验器/URI 编码/元数据） |
+| [docs/design/robustness-testing-v0.1.md](docs/design/robustness-testing-v0.1.md) | O5 鲁棒性测试（JSONC 属性/协议加固/Rust 边界/smoke） |
 | [docs/spikes/vertical-slice-m1.md](docs/spikes/vertical-slice-m1.md) | 竖切验证报告（技术可行性实证 + oxlint 行为实测） |
 | [docs/spikes/oxc-crate-poc.md](docs/spikes/oxc-crate-poc.md) | spike ①：oxc crate 直连 PoC（M2 路线验证，性能/内存/CFG 实测） |
 | [docs/spikes/tsgolint-spike3.md](docs/spikes/tsgolint-spike3.md) | spike ③：tsgolint 类型感知实测（跑通性/兼容坑/no-misused-promises/sourceCode 能力） |

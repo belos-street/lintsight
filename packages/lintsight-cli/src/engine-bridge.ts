@@ -243,19 +243,26 @@ export function resolveEngineBin(cwd: string = process.cwd()): string | null {
   return null
 }
 
-/** —— R3 协议结构校验：畸形记录一律降级，不得透传给下游报告/SARIF —— */
-function isFiniteNumber(v: unknown): v is number {
-  return typeof v === 'number' && Number.isFinite(v)
+/** —— O5 协议结构校验：畸形记录一律降级，不得透传给下游报告/SARIF —— */
+/** 有限、非负、u32 范围内的整数（Rust Span/PathEvent 均为 u32；拒 NaN/Infinity/超大数） */
+function isU32Number(v: unknown): v is number {
+  return (
+    typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 0xffff_ffff
+  )
+}
+
+function isNonNegativeSafeInt(v: unknown): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 }
 
 function isValidSpan(v: unknown): v is EngineDiagnostic['span'] {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return false
   const s = v as Record<string, unknown>
   return (
-    isFiniteNumber(s.offset) &&
-    isFiniteNumber(s.length) &&
-    isFiniteNumber(s.line) &&
-    isFiniteNumber(s.column)
+    isU32Number(s.offset) &&
+    isU32Number(s.length) &&
+    isU32Number(s.line) &&
+    isU32Number(s.column)
   )
 }
 
@@ -268,22 +275,24 @@ function isValidPathEvent(v: unknown): v is PathEvent {
       e.kind === 'sanitizer' ||
       e.kind === 'sink') &&
     typeof e.node === 'string' &&
-    isFiniteNumber(e.offset) &&
-    isFiniteNumber(e.line) &&
-    isFiniteNumber(e.column)
+    isU32Number(e.offset) &&
+    isU32Number(e.line) &&
+    isU32Number(e.column)
   )
 }
 
-type ParsedEngineRecord =
+export type ParsedEngineRecord =
   | { kind: 'summary'; version?: string; rules: string[] }
   | { kind: 'diagnostic'; value: EngineDiagnostic }
 
-function parseEngineRecord(obj: unknown): ParsedEngineRecord | null {
+/** 单条 JSONL 记录结构校验（导出供属性/边界测试直接覆盖；畸形返回 null） */
+export function parseEngineRecord(obj: unknown): ParsedEngineRecord | null {
   if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return null
   const rec = obj as Record<string, unknown>
   if (rec.type === 'summary') {
     if (rec.version !== undefined && typeof rec.version !== 'string')
       return null
+    if (rec.files !== undefined && !isNonNegativeSafeInt(rec.files)) return null
     if (
       !Array.isArray(rec.rules) ||
       rec.rules.some((r) => typeof r !== 'string')
@@ -303,6 +312,7 @@ function parseEngineRecord(obj: unknown): ParsedEngineRecord | null {
       (rec.severity !== 'error' && rec.severity !== 'warning') ||
       typeof rec.message !== 'string' ||
       typeof rec.file !== 'string' ||
+      rec.file.length === 0 ||
       !isValidSpan(rec.span)
     ) {
       return null
@@ -372,19 +382,28 @@ export async function runEngine(
     }, timeoutMs)
     try {
       // arch（T2.4）/ tsPaths（FR-304 别名兜底）随 stdin 下发；缺省时引擎侧规则不注册。
-      // void：write/end 在部分 bun-types 版本返回 Promise——no-floating-promises
-      // 要求显式标注「有意不等待」（type-aware 试点首获，M1 语法层盲区）
-      void proc.stdin.write(
-        JSON.stringify({
-          files,
-          arch: opts.arch ?? null,
-          tsPaths: opts.tsPaths ?? null
-        })
-      )
-      void proc.stdin.end()
-      // stderr 流必须消费（防子进程阻塞），内容不进结果
+      // write/end 在部分 bun-types 版本返回 Promise；吞掉 EPIPE（子进程提前退出）
+      // 避免未处理拒绝逃逸（O5 协议健壮性）。
+      void Promise.resolve(
+        proc.stdin.write(
+          JSON.stringify({
+            files,
+            arch: opts.arch ?? null,
+            tsPaths: opts.tsPaths ?? null
+          })
+        )
+      ).catch(() => {})
+      void Promise.resolve(proc.stdin.end()).catch(() => {})
+      // stderr 流必须消费（防子进程阻塞），内容不进结果。
+      // stdout 以字节读取并严格 UTF-8 解码：非法 UTF-8 → 协议损坏 → 降级。
       const [stdout] = await Promise.all([
-        new Response(proc.stdout).text(),
+        new Response(proc.stdout)
+          .arrayBuffer()
+          .then((buf) =>
+            new TextDecoder('utf-8', { fatal: true }).decode(
+              new Uint8Array(buf)
+            )
+          ),
         new Response(proc.stderr).text().catch(() => '')
       ])
       const exitCode = await proc.exited
@@ -394,8 +413,13 @@ export async function runEngine(
 
       const diagnostics: EngineDiagnostic[] = []
       let summary: { version?: string; rules: string[] } | null = null
-      for (const line of stdout.split('\n')) {
+      let summarySeen = false
+      for (const rawLine of stdout.split('\n')) {
+        // CRLF 兼容：去掉行尾 \r（JSON.parse 也容忍，但早裁更明确）
+        const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
         if (!line.trim()) continue
+        // summary 是尾记录：多 summary / summary 后仍有记录 → 协议损坏
+        if (summarySeen) return { diagnostics: null, degraded: true }
         let obj: unknown
         try {
           obj = JSON.parse(line)
@@ -406,6 +430,7 @@ export async function runEngine(
         if (!parsed) return { diagnostics: null, degraded: true }
         if (parsed.kind === 'summary') {
           summary = { version: parsed.version, rules: parsed.rules }
+          summarySeen = true
           continue
         }
         diagnostics.push(parsed.value)

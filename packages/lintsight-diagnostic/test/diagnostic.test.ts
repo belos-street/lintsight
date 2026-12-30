@@ -331,6 +331,46 @@ describe('normalizeDiagnostics', () => {
     })
   })
 
+  test('O5 畸形条目防御：缺 filename 的 oxlint 读入失败诊断跳过；坏 labels 兜底零 span', () => {
+    const out = normalizeDiagnostics(
+      {
+        diagnostics: [
+          {
+            // oxlint 非 UTF-8/读入失败诊断：无 filename、无 labels（实测形态）
+            message:
+              'Failed to open file bad.ts with error "stream did not contain valid UTF-8"',
+            severity: 'error',
+            labels: []
+          } as unknown as Parameters<
+            typeof normalizeDiagnostics
+          >[0]['diagnostics'][number],
+          {
+            message: 'm',
+            code: 'eslint(x)',
+            severity: 'warning',
+            filename: 'a.ts',
+            labels: 'not-array' as unknown as { span: OxlintSpan }[]
+          },
+          {
+            message: 'm2',
+            code: 'eslint(y)',
+            severity: 'error',
+            filename: 'b.ts',
+            labels: [{} as { span: OxlintSpan }]
+          }
+        ],
+        number_of_files: 2,
+        number_of_rules: 2
+      },
+      ROOT
+    )
+    expect(out).toHaveLength(2)
+    expect(out[0].file).toBe('a.ts')
+    expect(out[0].span).toEqual({ offset: 0, length: 0, line: 0, column: 0 })
+    expect(out[1].file).toBe('b.ts')
+    expect(out[1].span).toEqual({ offset: 0, length: 0, line: 0, column: 0 })
+  })
+
   test('type-aware 编排（spike ③）：typescript(tsconfig-error) 降级为 info', () => {
     const out = normalizeDiagnostics(
       {

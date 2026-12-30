@@ -30,14 +30,16 @@ export function stripJsonComments(input: string): string {
       continue
     }
     if (ch === '/' && next === '/') {
-      while (i < input.length && input[i] !== '\n') i++
+      i += 2
+      while (i < input.length && input[i] !== '\n' && input[i] !== '\r') i++
       continue
     }
     if (ch === '/' && next === '*') {
-      i += 2
-      while (i < input.length && !(input[i] === '*' && input[i + 1] === '/'))
-        i++
-      i += 2
+      const end = input.indexOf('*/', i + 2)
+      if (end === -1) throw new Error('unterminated block comment')
+      // 注释等价空白：保留一个空格避免两侧 token 粘连
+      out += ' '
+      i = end + 2
       continue
     }
     out += ch
