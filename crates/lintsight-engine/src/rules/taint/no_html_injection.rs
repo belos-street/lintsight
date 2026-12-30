@@ -47,6 +47,18 @@ pub(crate) const NO_HTML_INJECTION_TABLES: TaintTables = TaintTables {
     options_url_keys: false,
 };
 
+pub(super) fn message(hit: &crate::taint::SinkHit) -> String {
+    format!(
+        "Untrusted input from {} reaches {}.{} without HTML sanitization; render as text or sanitize HTML. (no-html-injection)",
+        hit.events
+            .first()
+            .map(|e| e.node.as_str())
+            .unwrap_or("request input"),
+        hit.func.0,
+        hit.func.1,
+    )
+}
+
 /// no-html-injection：请求输入未清洗抵达 HTML 输出 sink。
 pub(crate) struct NoHtmlInjection;
 
@@ -61,15 +73,7 @@ impl EngineRule for NoHtmlInjection {
             .map(|hit| RawDiag {
                 rule_id: self.id(),
                 severity: "error",
-                message: format!(
-                    "Untrusted input from {} reaches {}.{} without HTML sanitization; render as text or sanitize HTML. (no-html-injection)",
-                    hit.events
-                        .first()
-                        .map(|e| e.node.as_str())
-                        .unwrap_or("request input"),
-                    hit.func.0,
-                    hit.func.1,
-                ),
+                message: message(&hit),
                 span: hit.span,
                 path_events: hit.events,
             })

@@ -49,6 +49,18 @@ pub(crate) const COMMAND_INJECTION_TABLES: TaintTables = TaintTables {
     options_url_keys: false,
 };
 
+pub(super) fn message(hit: &crate::taint::SinkHit) -> String {
+    format!(
+        "Untrusted input from {} reaches {}.{} without validation; use an allowlist or execFile with argument arrays. (no-command-injection)",
+        hit.events
+            .first()
+            .map(|e| e.node.as_str())
+            .unwrap_or("request input"),
+        hit.func.0,
+        hit.func.1,
+    )
+}
+
 /// no-command-injection：外部可控输入未验证抵达 shell 执行 sink。
 /// span = sink 调用表达式；pathEvents = source→…→sink 证据链（链头 = 实际 source 形态）。
 pub(crate) struct NoCommandInjection;
@@ -64,15 +76,7 @@ impl EngineRule for NoCommandInjection {
             .map(|hit| RawDiag {
                 rule_id: self.id(),
                 severity: "error",
-                message: format!(
-                    "Untrusted input from {} reaches {}.{} without validation; use an allowlist or execFile with argument arrays. (no-command-injection)",
-                    hit.events
-                        .first()
-                        .map(|e| e.node.as_str())
-                        .unwrap_or("request input"),
-                    hit.func.0,
-                    hit.func.1,
-                ),
+                message: message(&hit),
                 span: hit.span,
                 path_events: hit.events,
             })

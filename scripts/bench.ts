@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
 const CORPUS_DIR = path.join(ROOT, '.bench-corpus')
+const INTERPROC_DIR = path.join(ROOT, '.bench-interproc')
 const BASELINE_PATH = path.join(ROOT, 'scripts', 'bench-baseline.json')
 const BENCH_JSON = path.join(ROOT, '.lintsight-cache', 'bench.json')
 const ENGINE_BIN = path.join(
@@ -67,10 +68,56 @@ async function ensureCorpus(): Promise<number> {
   return lines
 }
 
+/** O1c import-heavy 基准语料：本地 helper 导出 + 多消费者调用（摘要/跨文件路径），
+ * 与主 bench 语料隔离避免影响 CLI 冷扫基线。 */
+const INTERPROC_HELPERS = 5
+const INTERPROC_CONSUMERS = 30
+async function ensureInterprocCorpus(): Promise<{ files: string[]; lines: number }> {
+  await mkdir(path.join(INTERPROC_DIR, 'helpers'), { recursive: true })
+  await mkdir(path.join(INTERPROC_DIR, 'consumers'), { recursive: true })
+  const files: string[] = []
+  let lines = 0
+  const writes: Promise<void>[] = []
+  for (let h = 0; h < INTERPROC_HELPERS; h++) {
+    const rel = `helpers/h${h}.ts`
+    const content = `import { exec } from 'node:child_process'
+export function wrap${h}(cmd: string) { exec(cmd) }
+export function id${h}(x: string) { return x }
+export function safe${h}(x: string) { return parseInt(x) }
+`
+    files.push(rel)
+    lines += content.split('\n').length
+    writes.push(writeFile(path.join(INTERPROC_DIR, rel), content))
+  }
+  for (let c = 0; c < INTERPROC_CONSUMERS; c++) {
+    const rel = `consumers/c${c}.ts`
+    const h = c % INTERPROC_HELPERS
+    const content = `import { wrap${h}, id${h}, safe${h} } from '../helpers/h${h}'
+export function handler${c}(req: any) {
+  wrap${h}(req.query.cmd)
+  wrap${h}(id${h}(req.query.x))
+  wrap${h}(safe${h}(req.query.y))
+  wrap${h}('safe')
+}
+`
+    files.push(rel)
+    lines += content.split('\n').length
+    writes.push(writeFile(path.join(INTERPROC_DIR, rel), content))
+  }
+  await Promise.all(writes)
+  await writeFile(
+    path.join(INTERPROC_DIR, 'engine-input.json'),
+    JSON.stringify({ files })
+  )
+  return { files, lines }
+}
+
 interface Baseline {
   meanMs: number
   /** M2 引擎直测（T2.6 起）；旧基线无此字段 → 跳过引擎回退检查 */
   engineMeanMs?: number
+  /** O1c import-heavy 引擎场景（可选；旧基线无此字段 → 跳过回退检查） */
+  engineInterprocMeanMs?: number
   lines: number
   files: number
   commit: string
@@ -138,6 +185,7 @@ async function main() {
 
   // —— M2 引擎直测（T2.6）：NFR-1 预算 15 万 LOC/s → 万行 ≈67ms + spawn 开销 ——
   let engineMeanMs: number | null = null
+  let engineInterprocMeanMs: number | null = null
   if (await Bun.file(ENGINE_BIN).exists()) {
     await writeFile(
       path.join(CORPUS_DIR, 'engine-input.json'),
@@ -162,6 +210,26 @@ async function main() {
       `bench: engine ${locPerS.toLocaleString()} LOC/s（NFR-1 预算 150,000）`
     )
     console.log('bench: 引擎直测 <1s 达标')
+
+    // —— O1c import-heavy 场景（本地导出 helper + 多消费者；摘要不动点/跨文件分析） ——
+    const interproc = await ensureInterprocCorpus()
+    console.log(
+      `bench interproc corpus: ${interproc.files.length} files, ~${interproc.lines} lines (import-heavy)`
+    )
+    engineInterprocMeanMs = await measure(
+      'engine-interproc',
+      `${ENGINE_BIN} --root .bench-interproc`,
+      { stdinFile: `.bench-interproc/engine-input.json` }
+    )
+    if (engineInterprocMeanMs >= 1_000) {
+      console.error(
+        `bench: FAIL — engine-interproc ${engineInterprocMeanMs.toFixed(0)}ms ≥ 1000ms（import-heavy 场景预算）`
+      )
+      process.exit(1)
+    }
+    console.log(
+      `bench: engine-interproc ${Math.round(engineInterprocMeanMs)}ms <1s 达标`
+    )
   } else {
     console.log(
       'bench: 引擎二进制缺失（cargo build --release），跳过 M2 引擎门禁'
@@ -182,6 +250,9 @@ async function main() {
     const baseline: Baseline = {
       meanMs: Math.round(meanMs),
       ...(engineMeanMs !== null ? { engineMeanMs: Math.round(engineMeanMs) } : {}),
+      ...(engineInterprocMeanMs !== null
+        ? { engineInterprocMeanMs: Math.round(engineInterprocMeanMs) }
+        : {}),
       lines,
       files: FILES,
       commit,
@@ -225,6 +296,25 @@ async function main() {
       process.exit(1)
     }
     console.log('bench: 引擎回退门禁通过')
+  }
+  if (
+    engineInterprocMeanMs !== null &&
+    baseline.engineInterprocMeanMs !== undefined
+  ) {
+    const idelta =
+      (engineInterprocMeanMs - baseline.engineInterprocMeanMs) /
+      baseline.engineInterprocMeanMs
+    const ipct = (idelta * 100).toFixed(1)
+    console.log(
+      `engine-interproc baseline=${baseline.engineInterprocMeanMs}ms  Δ=${ipct}%`
+    )
+    if (idelta > 0.15) {
+      console.error(
+        `bench: FAIL — engine-interproc 性能回退 ${ipct}% > 15% 门禁（baseline commit ${baseline.commit}）`
+      )
+      process.exit(1)
+    }
+    console.log('bench: engine-interproc 回退门禁通过')
   }
 }
 

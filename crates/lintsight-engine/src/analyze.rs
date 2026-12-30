@@ -49,10 +49,11 @@ pub fn analyze_file(
             } else {
                 Vec::new()
             };
-            // 快路径：无 import/require/export-from 语法时无需扫描本地跨文件调用
+            // 快路径：无 import/require/export 文本时无需收集跨文件元数据
+            // （export 声明名也需收集以支持 export * 分支解析/直出存在性校验）
             let needs_interproc = source.contains("import")
                 || source.contains("require")
-                || (source.contains("export") && source.contains("from"));
+                || source.contains("export");
             let interproc = if needs_interproc {
                 crate::taint::collect_file_info(ctx)
             } else {

@@ -13,6 +13,7 @@ use oxc_ast::ast::{
     ArrowFunctionBody, BindingPattern, CallExpression, Declaration, ExportDefaultDeclarationKind,
     Expression, ModuleExportName,
 };
+// (ExportDeclaration/ExportNamedDeclaration 通过 AstKind 匹配)
 use oxc_ast::AstKind;
 use oxc_span::{GetSpan, Span};
 use oxc_syntax::symbol::SymbolId;
@@ -45,6 +46,8 @@ pub(crate) fn parse_param_marker(ev: &PathEvent) -> Option<usize> {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FileInterprocInfo {
     pub module_key: String,
+    /// 本地直接导出名（export function / const / default / export { local as alias }；不含 re-export）
+    pub exports: BTreeSet<String>,
     pub reexports: Vec<ReexportInfo>,
     pub imported_calls: BTreeSet<(String, String)>,
 }
@@ -133,6 +136,36 @@ pub(crate) fn collect_file_info(ctx: &FileContext) -> FileInterprocInfo {
             AstKind::CallExpression(call) => {
                 if let Some(key) = resolve_import_call_key(ctx, call) {
                     info.imported_calls.insert(key);
+                }
+            }
+            AstKind::ExportDeclaration(decl) => match &decl.declaration {
+                Declaration::FunctionDeclaration(func) => {
+                    if let Some(id) = &func.id {
+                        info.exports.insert(id.name.to_string());
+                    }
+                }
+                Declaration::VariableDeclaration(vd) => {
+                    for d in &vd.declarations {
+                        if let BindingPattern::BindingIdentifier(bi) = &d.id {
+                            info.exports.insert(bi.name.to_string());
+                        }
+                    }
+                }
+                _ => {}
+            },
+            AstKind::ExportDefaultDeclaration(_) => {
+                info.exports.insert("default".to_string());
+            }
+            AstKind::ExportNamedDeclaration(decl) => {
+                if !decl.export_kind.is_type() {
+                    for spec in &decl.specifiers {
+                        if spec.export_kind.is_type() {
+                            continue;
+                        }
+                        if let Some(exported) = export_name_str(&spec.exported) {
+                            info.exports.insert(exported);
+                        }
+                    }
                 }
             }
             AstKind::ExportFromDeclaration(decl) => {
@@ -414,6 +447,8 @@ fn summarize_function(
         FunctionBodyKind::Expr(span, expr) => {
             let mut side = Vec::new();
             let facts = analyzer.eval(expr, &mut state, &mut side);
+            // 注：内部 source 返回事实无条件传播（不受调用方实参清洁性约束），
+            // 沿用 O1a 框架参数名角色语义；跨文件边界记录在 design-m4 §6 falsePositives。
             for mut fact in facts {
                 shape_local_events(ctx, rel_path, &mut fact.chain);
                 let (l, c) = ctx.line_col(span.start);

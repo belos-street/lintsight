@@ -43,6 +43,18 @@ pub(crate) const PROTO_POLLUTION_TABLES: TaintTables = TaintTables {
     options_url_keys: false,
 };
 
+pub(super) fn message(hit: &crate::taint::SinkHit) -> String {
+    format!(
+        "Untrusted input from {} reaches {}.{} as a merge source; attacker-controlled `__proto__`/`constructor` keys can pollute the prototype chain. Freeze the target or copy only allowlisted keys. (no-prototype-pollution-merge)",
+        hit.events
+            .first()
+            .map(|e| e.node.as_str())
+            .unwrap_or("request input"),
+        hit.func.0,
+        hit.func.1,
+    )
+}
+
 /// no-prototype-pollution-merge：可控源流入合并/深写目标，攻击者可借
 /// `__proto__` 键污染原型链。span = 合并调用表达式。
 pub(crate) struct NoPrototypePollutionMerge;
@@ -58,15 +70,7 @@ impl EngineRule for NoPrototypePollutionMerge {
             .map(|hit| RawDiag {
                 rule_id: self.id(),
                 severity: "error",
-                message: format!(
-                    "Untrusted input from {} reaches {}.{} as a merge source; attacker-controlled `__proto__`/`constructor` keys can pollute the prototype chain. Freeze the target or copy only allowlisted keys. (no-prototype-pollution-merge)",
-                    hit.events
-                        .first()
-                        .map(|e| e.node.as_str())
-                        .unwrap_or("request input"),
-                    hit.func.0,
-                    hit.func.1,
-                ),
+                message: message(&hit),
                 span: hit.span,
                 path_events: hit.events,
             })

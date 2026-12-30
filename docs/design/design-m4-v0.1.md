@@ -10,7 +10,7 @@
 
 **v0 明确边界（漏报优于误报）**：
 
-- 只解析本地模块静态绑定：ESM named/default/namespace、CJS 字面量 `require`（含解构）；动态 `require`/import 表达式、裸 npm 包、未解析别名跳过；
+- 只解析本地模块静态绑定：ESM named/default/namespace、CJS 字面量 `require` 的**导入绑定面**（含解构 `const { f } = require('./m')`）；`module.exports = { f }` 这类 CJS 导出建模、`const m = require('./m'); m.f()` 命名空间成员调用不解析；动态 `require`/import 表达式、裸 npm 包、未解析别名跳过；
 - 只对**顶层导出函数**建摘要：`export function`、`export const f = (...) => ...`/`function`、`export default function/arrow`、`export { local as alias }`；
 - re-export 支持静态 `export { x as y } from` 与 `export * from`（解析为实际 (module, export) 键）；`export * as ns`/循环 re-export 保守跳过；
 - 函数摘要参数按**位置 marker**（0-based）符号化，仅直接标识符/带默认值参数；解构参数、rest、对象方法、类方法、高阶函数/回调跨文件、框架路由注册等作为保守边界（文档记录）；
@@ -39,7 +39,7 @@
      - 实例化摘要 sink 效果（`instantiate_sink_chain`：实参链 + `call <export>` 调用点事件插在实参之后、摘要事件之前），命中记录带 `SinkHit.file/line/column`；
    - 仅保留**跨文件命中**：sink 在其它文件，或证据链含其它文件事件；过程内命中不重复输出；
    - 事件 `file` 规范化：仅当事件所在文件 ≠ 诊断（sink）文件时输出 `file`（同文件省略）；本地事件 line/column 用调用方 `FileContext::line_col` 补齐；
-   - 诊断按 `(rule_id, file, span.offset, span.length, message)` 与过程内诊断去重；跨文件候选排序、seen 键保证确定性输出。
+   - 诊断与过程内/跨文件之间按 `(rule_id, file, span.offset)` 去重（同 sink 位置多调用点合并，最小时序确定性优先）；跨文件候选按文件排序、seen 键保证确定性输出。
 
 ## 3. 协议演进（契约 v5，方案 A）
 
@@ -71,7 +71,8 @@
 - 仅导出函数建模；模块内部非导出 helper 仍走 O1b 同文件一层局部函数摘要；跨文件多跳局部 helper 链不在 v0（容易爆炸）；
 - 回调/高阶函数跨文件（如 `map(importedFn)`）v0 不会建立调用边，保守漏报；
 - 字段投影在 marker 层面按 whole 保守传播（参数对象字段敏感跨文件边界）；`options_url_keys` 路径保留在摘要 sink 链实例化中；
-- re-export 解析按静态映射 + visited 防环；若同一模块同名本地导出与 `export *` 并存，v0 以 reexport 优先解析，文档记录边界；
+- re-export 解析按静态映射 + 分支独立 visited 防环；本地直接导出优先，`export *` 多分支逐个校验目标确实导出该符号后才采用（避免首个 `export *` 无该符号即漏报）；若同一模块同名本地导出与 `export *` 并存，本地导出遮蔽；
+- 内部 source 返回事实（如 `export function get(req) { return req.query.cmd }`）无条件传播，调用方传清洁对象仍会报（沿用 O1a 参数名/类型角色启发式的既有语义，属已知 FP 边界；后续可按调用点实参约束细化）；
 - 性能：摘要按需只解析被本地 import 引用的文件/导出，bench 生成语料无本地 import 走零开销快路径；真实大仓如需优化可按 SCC/并行轮次（设计预留）。
 
 ## 7. 修订记录

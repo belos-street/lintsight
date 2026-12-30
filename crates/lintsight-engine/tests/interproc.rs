@@ -280,6 +280,51 @@ export function handler(req) {
 }
 
 #[test]
+fn export_star_resolution_checks_all_branches_and_export_existence() {
+    let dir = TempDir::new("star");
+    dir.write(
+        "src/a.ts",
+        "\
+export function other(x) { return x }
+",
+    );
+    dir.write(
+        "src/b.ts",
+        "\
+import { exec } from 'node:child_process'
+export function run(cmd) { exec(cmd) }
+",
+    );
+    dir.write(
+        "src/c.ts",
+        "\
+export * from './a'
+export * from './b'
+",
+    );
+    dir.write(
+        "src/h.ts",
+        "\
+import { run, missing } from './c'
+export function handler(req) {
+  run(req.query.cmd)
+  missing(req.query.other)
+}
+",
+    );
+    let out = dir.run(&["src/a.ts", "src/b.ts", "src/c.ts", "src/h.ts"], &[]);
+    let diags = diagnostics(&out);
+    assert_eq!(diags.len(), 1, "diagnostics={diags:#?}");
+    let d = &diags[0];
+    assert_eq!(d["ruleId"], "lintsight-engine/no-command-injection");
+    assert_eq!(d["file"], "src/b.ts");
+    let events = d["pathEvents"].as_array().unwrap();
+    assert_eq!(events[0]["node"], "req.query");
+    assert_eq!(events[0]["file"], "src/h.ts");
+    assert_eq!(events.last().unwrap()["node"], "child_process.exec");
+}
+
+#[test]
 fn cross_file_false_positive_guards() {
     let dir = TempDir::new("fp");
     dir.write(

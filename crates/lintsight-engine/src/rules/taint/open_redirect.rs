@@ -44,6 +44,18 @@ pub(crate) const OPEN_REDIRECT_TABLES: TaintTables = TaintTables {
     options_url_keys: false,
 };
 
+pub(super) fn message(hit: &crate::taint::SinkHit) -> String {
+    format!(
+        "Untrusted input from {} reaches {}.{} without exact-match validation; open redirect enables phishing—allowlist with === on the full URL (substring/includes matching is bypassable). (no-open-redirect)",
+        hit.events
+            .first()
+            .map(|e| e.node.as_str())
+            .unwrap_or("request input"),
+        hit.func.0,
+        hit.func.1,
+    )
+}
+
 /// no-open-redirect：用户可控 URL 直达重定向 sink。
 /// span = 重定向调用表达式；pathEvents = source→sink 证据链。
 pub(crate) struct NoOpenRedirect;
@@ -59,15 +71,7 @@ impl EngineRule for NoOpenRedirect {
             .map(|hit| RawDiag {
                 rule_id: self.id(),
                 severity: "warning",
-                message: format!(
-                    "Untrusted input from {} reaches {}.{} without exact-match validation; open redirect enables phishing—allowlist with === on the full URL (substring/includes matching is bypassable). (no-open-redirect)",
-                    hit.events
-                        .first()
-                        .map(|e| e.node.as_str())
-                        .unwrap_or("request input"),
-                    hit.func.0,
-                    hit.func.1,
-                ),
+                message: message(&hit),
                 span: hit.span,
                 path_events: hit.events,
             })

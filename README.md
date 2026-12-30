@@ -297,7 +297,7 @@ bun run bench           # hyperfine 万行基准：<10s 硬门禁 + 引擎/端�
 
 ```bash
 bun install
-bun run test          # 全部 Bun 测试（自动构建规则集产物；当前 239 用例）
+bun run test          # 全部 Bun 测试（自动构建规则集产物；当前 240 用例）
 bun run lint          # dev-lint（0 警告基线）
 bun run format        # oxfmt
 bun run test:rust     # Rust 引擎测试（当前 109 用例）

@@ -44,6 +44,18 @@ pub(crate) const NO_CODE_INJECTION_TABLES: TaintTables = TaintTables {
     options_url_keys: false,
 };
 
+pub(super) fn message(hit: &crate::taint::SinkHit) -> String {
+    format!(
+        "Untrusted input from {} reaches {}.{} dynamic code execution; avoid eval/Function/vm or pass only static code. (no-code-injection)",
+        hit.events
+            .first()
+            .map(|e| e.node.as_str())
+            .unwrap_or("request input"),
+        hit.func.0,
+        hit.func.1,
+    )
+}
+
 /// no-code-injection：请求输入未验证进入动态代码执行 sink。
 pub(crate) struct NoCodeInjection;
 
@@ -58,15 +70,7 @@ impl EngineRule for NoCodeInjection {
             .map(|hit| RawDiag {
                 rule_id: self.id(),
                 severity: "error",
-                message: format!(
-                    "Untrusted input from {} reaches {}.{} dynamic code execution; avoid eval/Function/vm or pass only static code. (no-code-injection)",
-                    hit.events
-                        .first()
-                        .map(|e| e.node.as_str())
-                        .unwrap_or("request input"),
-                    hit.func.0,
-                    hit.func.1,
-                ),
+                message: message(&hit),
                 span: hit.span,
                 path_events: hit.events,
             })

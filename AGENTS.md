@@ -116,7 +116,7 @@ bun run corpus:check        # 语料库基线：全量扫描 + 双报率 0 断�
 | [docs/design/fingerprint-v2-v0.1.md](docs/design/fingerprint-v2-v0.1.md) | O4 指纹 v2 设计（候选 A 上下文指纹/字段名/稳定性实验/迁移） |
 | [docs/design/sarif-compliance-v0.1.md](docs/design/sarif-compliance-v0.1.md) | O3 本地 SARIF 2.1.0 合规（官方 schema vendor/校验器/URI 编码/元数据） |
 | [docs/design/robustness-testing-v0.1.md](docs/design/robustness-testing-v0.1.md) | O5 鲁棒性测试（JSONC 属性/协议加固/Rust 边界/smoke） |
-| [docs/design/baseline-v0.1.md](docs/design/baseline-v0.1.md) | O2 本地 baseline 过滤（格式/契约 v4/CLI/缓存/SARIF 抑制） |
+| [docs/design/baseline-v0.1.md](docs/design/baseline-v0.1.md) | O2 本地 baseline 过滤（格式/CLI/缓存/SARIF 抑制；实现时契约 v4，O1c 后当前 v5） |
 | [docs/design/platform-protocol-v0.1.md](docs/design/platform-protocol-v0.1.md) | 平台对接协议参考草案（消费方 backlog） |
 | [docs/design/design-m4-v0.1.md](docs/design/design-m4-v0.1.md) | O1c/M4 跨过程跨文件 taint（摘要不动点/0-CFA/契约 v5 PathEvent.file） |
 | [docs/spikes/vertical-slice-m1.md](docs/spikes/vertical-slice-m1.md) | 竖切验证报告（技术可行性实证 + oxlint 行为实测） |

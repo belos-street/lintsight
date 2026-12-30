@@ -7,6 +7,7 @@
  */
 import { afterAll, describe, expect, test } from 'bun:test'
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readFile,
@@ -23,6 +24,7 @@ import {
   parseBaseline,
   writeBaseline
 } from '../src/baseline'
+import { expectedEngineRules } from '../src/engine-bridge'
 import { runPipeline } from '../src/pipeline'
 
 const TMP = await mkdtemp(path.join(tmpdir(), 'lintsight-baseline-test-'))
@@ -412,6 +414,90 @@ describe('O2 pipeline baseline 集成', () => {
       const r = await runPipeline(['.'], { cwd: dir, baseline: baselineFile })
       expect(r.exitCode).toBe(1)
       expect(noVar(r.report!.diagnostics)).toHaveLength(2)
+    })
+  })
+
+  test('跨文件引擎诊断纳入 baseline：update 后二扫抑制稳定，pathEvents.file 保留', async () => {
+    await withProject('cross-file', async (dir) => {
+      await mkdir(path.join(dir, 'src'), { recursive: true })
+      await writeFile(path.join(dir, 'src', 'run.ts'), 'const a = 1\n')
+      await writeFile(path.join(dir, 'src', 'handler.ts'), 'const b = 2\n')
+      const shQuote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`
+      const engineDiag = JSON.stringify({
+        type: 'diagnostic',
+        ruleId: 'lintsight-engine/no-command-injection',
+        severity: 'error',
+        message:
+          'Untrusted input from req.query reaches child_process.exec. (no-command-injection)',
+        file: 'src/run.ts',
+        span: { offset: 0, length: 5, line: 1, column: 1 },
+        pathEvents: [
+          {
+            kind: 'source',
+            node: 'req.query',
+            offset: 10,
+            line: 2,
+            column: 3,
+            file: 'src/handler.ts'
+          },
+          {
+            kind: 'sink',
+            node: 'child_process.exec',
+            offset: 0,
+            line: 1,
+            column: 1
+          }
+        ]
+      })
+      const summary = JSON.stringify({
+        type: 'summary',
+        version: 'test',
+        files: 2,
+        rules: expectedEngineRules()
+      })
+      const fake = path.join(dir, 'fake-engine.sh')
+      await writeFile(
+        fake,
+        `#!/bin/sh\nprintf '%s\\n' ${shQuote(engineDiag)} ${shQuote(summary)}\n`
+      )
+      await chmod(fake, 0o755)
+      const saved = process.env.OXLINT_ENGINE_BIN
+      process.env.OXLINT_ENGINE_BIN = fake
+      try {
+        const r1 = await runPipeline(['.'], {
+          cwd: dir,
+          updateBaseline: 'baseline.json',
+          cache: false
+        })
+        expect(r1.exitCode).toBe(0)
+        const d1 = r1.report!.diagnostics.find(
+          (d) => d.ruleId === 'lintsight-engine/no-command-injection'
+        )
+        expect(d1).toBeDefined()
+        expect(d1!.file).toBe('src/run.ts')
+        expect(d1!.pathEvents![0].file).toBe('src/handler.ts')
+        expect(d1!.baselineStatus).toBe('new')
+        expect(r1.baseline!.entries).toBe(r1.report!.diagnostics.length)
+
+        const r2 = await runPipeline(['.'], {
+          cwd: dir,
+          baseline: 'baseline.json',
+          cache: false
+        })
+        expect(r2.exitCode).toBe(0)
+        expect(
+          r2.report!.diagnostics.filter(
+            (d) => d.ruleId === 'lintsight-engine/no-command-injection'
+          )
+        ).toHaveLength(0)
+        expect(r2.report!.summary.baselineSuppressed).toBe(
+          r1.report!.diagnostics.length
+        )
+        expect(r2.report!.summary.newError).toBe(0)
+      } finally {
+        if (saved === undefined) delete process.env.OXLINT_ENGINE_BIN
+        else process.env.OXLINT_ENGINE_BIN = saved
+      }
     })
   })
 

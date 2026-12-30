@@ -41,8 +41,8 @@
 
 ## 5. 全量门禁快照
 
-- `cargo test --manifest-path crates/lintsight-engine/Cargo.toml`：**112 pass**（105 单测 + 4 robustness + 3 interproc）
-- `bun run test`：**239 pass / 0 fail**（28 文件）
+- `cargo test --manifest-path crates/lintsight-engine/Cargo.toml`：**113 pass**（105 单测 + 4 interproc + 4 robustness）
+- `bun run test`：**240 pass / 0 fail**（28 文件）
 - `bun run corpus:check`（release 含 O1c）：**5588 files / 3453 diagnostics**，双报 0，基线一致（无跨文件漂移）
 - `bun run corpus:recall`：**recalled 17** 保持
 - `bun run robustness:smoke`：通过（seed=24301，~244ms）

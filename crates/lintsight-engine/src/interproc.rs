@@ -36,32 +36,41 @@ fn resolve_export_key(
     module: &str,
     export: &str,
     infos: &BTreeMap<String, &FileInterprocInfo>,
-    visiting: &mut BTreeSet<(String, String)>,
+    visiting: &BTreeSet<(String, String)>,
 ) -> Option<(String, String)> {
     let key = (module.to_string(), export.to_string());
-    if !visiting.insert(key.clone()) {
+    if visiting.contains(&key) {
         return None;
     }
-    let info = infos.get(module);
-    if let Some(info) = info {
-        // 精确 named re-export：export { x as y } from './t'
-        for re in &info.reexports {
-            if re.exported == export {
-                if let Some(imported) = &re.imported {
-                    return resolve_export_key(&re.target, imported, infos, visiting);
-                }
-            }
-        }
-        // export * from './t'
-        for re in &info.reexports {
-            if re.exported == "*" && re.imported.is_none() {
-                if let Some(resolved) = resolve_export_key(&re.target, export, infos, visiting) {
+    let info = infos.get(module)?;
+    let mut next_visiting = visiting.clone();
+    next_visiting.insert(key.clone());
+
+    // 1) 本地直接导出（遮蔽同名 re-export）
+    if info.exports.contains(export) {
+        return Some(key);
+    }
+    // 2) 精确 named re-export：export { x as y } from './t'（每分支独立回溯）
+    for re in &info.reexports {
+        if re.exported == export {
+            if let Some(imported) = &re.imported {
+                if let Some(resolved) =
+                    resolve_export_key(&re.target, imported, infos, &next_visiting)
+                {
                     return Some(resolved);
                 }
             }
         }
     }
-    Some(key)
+    // 3) export * from './t'：逐个分支校验目标是否真的导出该符号
+    for re in &info.reexports {
+        if re.exported == "*" && re.imported.is_none() {
+            if let Some(resolved) = resolve_export_key(&re.target, export, infos, &next_visiting) {
+                return Some(resolved);
+            }
+        }
+    }
+    None
 }
 
 /// 跨文件分析入口：返回需追加到引擎输出流的诊断（已排序；main 负责与过程内诊断去重合并）
@@ -102,9 +111,8 @@ pub(crate) fn analyze_cross_file(
     let mut aliases: BTreeMap<(String, String), (String, String)> = BTreeMap::new();
     let mut resolved_keys: BTreeSet<(String, String)> = BTreeSet::new();
     for key in &raw_keys {
-        let mut visiting = BTreeSet::new();
-        if let Some(resolved) = resolve_export_key(&key.0, &key.1, &infos_by_module, &mut visiting)
-        {
+        let visiting = BTreeSet::new();
+        if let Some(resolved) = resolve_export_key(&key.0, &key.1, &infos_by_module, &visiting) {
             if resolved != *key {
                 aliases.insert(key.clone(), resolved.clone());
             }

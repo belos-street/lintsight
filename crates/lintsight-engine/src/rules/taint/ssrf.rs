@@ -47,6 +47,18 @@ pub(crate) const SSRF_TABLES: TaintTables = TaintTables {
     options_url_keys: true,
 };
 
+pub(super) fn message(hit: &crate::taint::SinkHit) -> String {
+    format!(
+        "Untrusted input from {} reaches {}.{} without validation; validate the URL against a host allowlist (SSRF can reach internal networks). (no-ssrf)",
+        hit.events
+            .first()
+            .map(|e| e.node.as_str())
+            .unwrap_or("request input"),
+        hit.func.0,
+        hit.func.1,
+    )
+}
+
 /// no-ssrf：外部可控 URL 未验证（host allowlist）抵达服务端出站请求。
 pub(crate) struct NoSsrf;
 
@@ -61,15 +73,7 @@ impl EngineRule for NoSsrf {
             .map(|hit| RawDiag {
                 rule_id: self.id(),
                 severity: "error",
-                message: format!(
-                    "Untrusted input from {} reaches {}.{} without validation; validate the URL against a host allowlist (SSRF can reach internal networks). (no-ssrf)",
-                    hit.events
-                        .first()
-                        .map(|e| e.node.as_str())
-                        .unwrap_or("request input"),
-                    hit.func.0,
-                    hit.func.1,
-                ),
+                message: message(&hit),
                 span: hit.span,
                 path_events: hit.events,
             })

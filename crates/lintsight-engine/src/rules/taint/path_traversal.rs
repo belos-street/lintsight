@@ -36,6 +36,16 @@ pub(crate) const PATH_TRAVERSAL_TABLES: TaintTables = TaintTables {
     options_url_keys: false,
 };
 
+pub(super) fn message(hit: &crate::taint::SinkHit) -> String {
+    format!(
+        "Untrusted filename from {}.{} reaches {}.{} without sanitization; validate against an allowlist or wrap with path.basename. (no-path-traversal)",
+        PATH_TRAVERSAL_TABLES.sources[0].0,
+        PATH_TRAVERSAL_TABLES.sources[0].1,
+        hit.func.0,
+        hit.func.1,
+    )
+}
+
 pub(crate) struct NoPathTraversal;
 
 impl EngineRule for NoPathTraversal {
@@ -49,13 +59,7 @@ impl EngineRule for NoPathTraversal {
             .map(|hit| RawDiag {
                 rule_id: self.id(),
                 severity: "error",
-                message: format!(
-                    "Untrusted filename from {}.{} reaches {}.{} without sanitization; validate against an allowlist or wrap with path.basename. (no-path-traversal)",
-                    PATH_TRAVERSAL_TABLES.sources[0].0,
-                    PATH_TRAVERSAL_TABLES.sources[0].1,
-                    hit.func.0,
-                    hit.func.1,
-                ),
+                message: message(&hit),
                 span: hit.span,
                 path_events: hit.events,
             })
