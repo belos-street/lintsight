@@ -49,7 +49,7 @@ impl FieldPath {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TaintFact {
     pub(crate) path: FieldPath,
     pub(crate) chain: Vec<PathEvent>,

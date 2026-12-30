@@ -76,7 +76,7 @@ describe('formatter', () => {
 
   test('O2：baselineSuppressed > 0 时 text summary 追加抑制数', () => {
     const text = formatText({
-      contractVersion: '4',
+      contractVersion: '5',
       files: 1,
       summary: {
         error: 0,

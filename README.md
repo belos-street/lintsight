@@ -12,7 +12,7 @@
 - **污点分析带证据链**：引擎 taint 规则输出 `source → propagation → [sanitizer] → sink` 的 pathEvents 证据链，供消费方（平台/人工）研判与复核。
 - **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；6 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost，5586 文件）+ React/JSX 样本 2 文件（当前语料基线 5588 文件）作为语料库基线，诊断面漂移即评审信号；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
 - **fail-open**：引擎二进制缺失或崩溃 → 自动降级纯 M1 扫描，绝不阻塞业务流水线。
-- **确定性输出**：诊断按 (file, offset, ruleId) 排序；契约 v3（O4）提供双指纹：`fingerprint`（v1 兼容：span+message）与 **`fingerprintV2`**（上下文稳定：ruleId + file + 行文本归一化 hash + occurrence，对插行/无关编辑/message 变化稳定；SARIF 输出 `lintsightFingerprintV1`/`V2` 双键）。
+- **确定性输出**：诊断按 (file, offset, ruleId) 排序；契约 v5（O1c）提供双指纹：`fingerprint`（v1 兼容：span+message）与 **`fingerprintV2`**（上下文稳定：ruleId + file + 行文本归一化 hash + occurrence，对插行/无关编辑/message 变化稳定；SARIF 输出 `lintsightFingerprintV1`/`V2` 双键）；跨文件 taint `pathEvents[]` 事件带可选 `file`（省略=诊断同文件）。
 - **SARIF 2.1.0 合规**：输出通过官方 SARIF JSON Schema（draft-04）离线测试门禁；路径/`helpUri` 百分号编码；规则目录含 `shortDescription`/`fullDescription`/`defaultConfiguration`/`helpUri`/CWE `properties.tags`。
 - **本地 baseline 过滤（O2）**：`--update-baseline <file>` 建立 v2 指纹基线（exit 0 + 提示），`--baseline <file>` 只报新增/变更问题（旧问题不阻断 exit code）；`--include-suppressed` 输出全部并标注 `baselineStatus`（SARIF 映射 `suppressions`）；baseline 不进缓存，换基线即时生效。
 - **内容哈希缓存**：oxlint（M1）诊断按文件缓存（含无诊断文件）；引擎诊断每轮基于全量扫描单元重算——降级恢复、全局图规则增量完整性、tsconfig/package.json 变更天然一致。配置/插件/type-aware 环境（tsconfig + tsgolint 版本）指纹变化自动失效；`--fix` 模式自动绕过。
@@ -64,7 +64,7 @@ json 报告（`--format json` 默认输出）节选：
 
 ```json
 {
-  "contractVersion": "4",
+  "contractVersion": "5",
   "ruleId": "lintsight-engine/no-path-traversal",
   "severity": "error",
   "message": "Untrusted filename from fs.readdirSync reaches fs.readFileSync without sanitization; …",
@@ -200,6 +200,8 @@ taint 规则的 source/propagator/sanitizer/sink 全部注册表驱动（`TaintT
 O1a 起 source/sink 定位采用**绑定感知（strict）**：模块 API 需解析到 import/require 绑定（ESM named/default/namespace 别名、CJS 字面量 `require` 与解构、`node:` 归一、`fs/promises` 与 `fs.promises.*`）；全局 API 仅表级白名单（`fetch`、`Object.assign`）；请求/响应成员（`req.query`、`res.redirect` 等）需根符号为函数参数/解构参数或可识别 TS 类型标注（`Request`/`Response`/`Context`）。保守边界（不报）：动态 `require`、局部遮蔽、嵌套解构、`require('fs').promises.*`、ESM 命名 `promises` 成员、optional chaining/computed 成员、callee/链 TS 包装表达式、跨文件传播；tsconfig 通配别名可能把裸包归为 `Local`（详见 `docs/spikes/binding-aware-v0.1.md`）。
 
 O1b 起过程内 taint 升级：字段/属性敏感 `(SymbolId, FieldPath)`（深度 3；options `URL_KEYS` 语义保留；动态索引保守）、同文件一层局部函数摘要（参数→返回/副作用，递归截断）、`parseInt`/`parseFloat`/`Number` 数值 sanitizer、JSX 属性/子表达式语义与 React `dangerouslySetInnerHTML` / DOM `innerHTML` / `document.write` sink（服务端响应 sink 经 FP 评审后未纳入 O1b）；合并层支持 engine→JS 与 engine→engine `supersedes` 消解（`no-html-injection` 抑制同位置 `no-innerhtml-assignment`，`no-code-injection` 抑制同位置 `no-eval`）；回调重放使用 span→node 索引；详情与模型依据见 `docs/spikes/taint-models-v0.1.md`，type-aware 结论见 `docs/spikes/type-aware-taint-v0.1.md`。
+
+O1c 起跨文件/跨过程 taint：本地静态 import/require 的顶层导出函数按规则做摘要不动点（参数 marker → 返回/sink 效果，0-CFA，最多 6 轮），调用方分析实例化摘要并按 sink 所在文件回填诊断；支持 wrapper sink、helper 返回 source、passthrough、多跳、default/namespace/named re-export；跨文件证据链事件带 `PathEvent.file`（契约 v5）；动态 import、对象方法、高阶/回调跨文件、解构参数为保守边界。详见 `docs/design/design-m4-v0.1.md` 与 `docs/spikes/interproc-taint-v0.1.md`。
 
 ## CLI 参考
 
@@ -353,8 +355,9 @@ bun run robustness:smoke  # O5 固定种子全链路健壮性 smoke
 - **M2（Rust 深度引擎）**：已完成——sidecar 协议、CFG taint 引擎、7 条 taint 规则 + `no-eval` + 3 条治理规则（共 11 条引擎规则）、双报消解、SARIF、rayon 并行（当前基准 1.46M LOC/s）；M2.7 精度批次（测试文件豁免 -89% 凭证噪音、taint 边界补齐、消解对扩充、架构能力 3 项）收官；O1a 绑定感知 + O1b 字段/局部函数/JSX 增强已落地。
 - **M3（最小收口）**：已完成——SARIF 消费面补强（codeFlows / relatedLocations / partialFingerprints）、GitLab/GitHub CI 集成样例与二进制分发说明、juice-shop 召回率 17/26（静态可对照面 65%）；2026-12-28 Review 修复（缓存正确性、错误路径 exit 2、子进程超时、协议校验、跨平台路径、clippy/文档门禁，见 [review-remediation-v0.1.md](docs/review-remediation-v0.1.md)）。
 - **后续增强（2026-12-29）**：引擎 `--concurrency` 参数、`lintsight migrate --from eslint` v0、Rust 引擎按 `rules/` / `taint/` / `analysis/` 模块化拆分；后续路线见 [docs/upgrade/README.md](docs/upgrade/README.md)（O1\~O8 计划，平台向能力仅参考 backlog）。
-- **O2（已完成，2026-12-30）**：本地 baseline 过滤（`lintsight --baseline` / `--update-baseline` / `--include-suppressed`；契约 v4 + `report-v4.json`；平台抑制同步仍为消费方 backlog）。
-- **远期占位（不排期）**：L4 跨过程调用图与跨文件 taint（O1c 推进中）、type-aware taint 增强、LSP/IDE 集成 alpha、高级 fixer 策略、平台化闭环、平台基线同步协议。
+- **O2（已完成，2026-12-30）**：本地 baseline 过滤（`lintsight --baseline` / `--update-baseline` / `--include-suppressed`；当前契约 v5 + `report-v5.json`；平台抑制同步仍为消费方 backlog）。
+- **O1c/M4（已完成，2026-12-30）**：跨过程/跨文件 taint（摘要不动点 + 0-CFA + `PathEvent.file` 跨文件证据链；契约 v5）。
+- **远期占位（不排期）**：type-aware taint 增强、上下文敏感 taint（1-CFA/k-limited）、跨文件回调/高阶函数建模、LSP/IDE 集成 alpha、高级 fixer 策略、平台化闭环、平台基线同步协议。
 
 ## License
 

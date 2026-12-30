@@ -277,7 +277,8 @@ function isValidPathEvent(v: unknown): v is PathEvent {
     typeof e.node === 'string' &&
     isU32Number(e.offset) &&
     isU32Number(e.line) &&
-    isU32Number(e.column)
+    isU32Number(e.column) &&
+    (e.file === undefined || (typeof e.file === 'string' && e.file.length > 0))
   )
 }
 

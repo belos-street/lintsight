@@ -117,7 +117,7 @@
 
   <g class="card">
     <rect x="220" y="548" width="760" height="72" rx="14" fill="#ecfdf5" stroke="#34d399" stroke-width="1.5"/>
-    <text x="600" y="576" text-anchor="middle" class="h2">统一诊断模型 · contractVersion 4</text>
+    <text x="600" y="576" text-anchor="middle" class="h2">统一诊断模型 · contractVersion 5</text>
     <text x="600" y="600" text-anchor="middle" class="body">owner（oxlint-native / lintsight-js / lintsight-engine）· 指纹 · 确定性排序 · supersedes 双报消解 · pathEvents</text>
   </g>
 

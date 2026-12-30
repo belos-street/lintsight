@@ -16,6 +16,8 @@ mod taint;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use taint::interproc_rules;
+
 use std::collections::BTreeMap;
 
 use oxc_span::Span;

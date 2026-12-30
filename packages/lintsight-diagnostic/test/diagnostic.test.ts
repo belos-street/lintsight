@@ -203,7 +203,7 @@ describe('owner 推导与统一模型', () => {
     })
     expect(d.owner).toBe('lintsight-js')
     expect(d.contractVersion).toBe(CONTRACT_VERSION)
-    expect(CONTRACT_VERSION).toBe('4')
+    expect(CONTRACT_VERSION).toBe('5')
     expect(d.fingerprintVersion).toBe(FINGERPRINT_VERSION)
     expect(FINGERPRINT_VERSION).toBe('2')
     expect(d.fingerprintV2).toMatch(/^[0-9a-f]{64}$/)

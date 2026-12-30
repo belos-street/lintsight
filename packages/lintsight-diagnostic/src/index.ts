@@ -1,6 +1,6 @@
 /**
  * @lintsight/diagnostic —— 统一诊断模型、oxlint JSON 归一化、指纹、规则注册表（design-m1 §4.4/§4.6）。
- * contractVersion="4"（O2）：字段变更必须递增并以快照测试锁定。
+ * contractVersion="5"（O1c PathEvent.file 跨文件事件）（O2）：字段变更必须递增并以快照测试锁定。
  * v2 变更：诊断可携带 pathEvents（引擎证据链 → SARIF codeFlows/relatedLocations）。
  * v3 变更（O4 指纹 v2）：新增 `fingerprintV2`（上下文稳定指纹）+ `fingerprintVersion`，
  *   保留 `fingerprint` = v1（sha256(ruleId+file+span+message)）至少一个版本兼容。
@@ -10,7 +10,7 @@
 
 import { getRegistryEntry } from './registry'
 
-export const CONTRACT_VERSION = '4'
+export const CONTRACT_VERSION = '5'
 /** 稳定指纹口径版本（诊断字段 `fingerprintVersion`） */
 export const FINGERPRINT_VERSION = '2' as const
 
@@ -53,12 +53,14 @@ export interface PathEvent {
   kind: 'source' | 'propagation' | 'sanitizer' | 'sink'
   /** AST 节点描述文本（如 "CallExpression readFile"） */
   node: string
-  /** 字节偏移（文件内锚点） */
+  /** 字节偏移（文件内锚点；跨文件事件偏移属于 file 指向的文件） */
   offset: number
   /** 1-based */
   line: number
   /** 1-based */
   column: number
+  /** O1c：跨文件事件所在文件（相对 root POSIX 路径；省略 = 诊断同文件） */
+  file?: string
 }
 
 export interface NormalizedDiagnostic {

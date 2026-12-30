@@ -14,11 +14,14 @@ use oxc_span::Span as RawSpan;
 use crate::context::{with_context_config, FileContext};
 use crate::protocol::{Diagnostic, Span, TsPathMapping};
 use crate::rules::{EngineRule, RawDiag};
+use crate::taint::FileInterprocInfo;
 
 pub struct FileOutput {
     pub diagnostics: Vec<Diagnostic>,
     /// (specifier, source 字面量 span, is_type_only)——仅 collect_imports=true 时非空
     pub specifiers: Vec<(String, RawSpan, bool)>,
+    /// O1c：跨文件分析 Stage 1 文件元数据（imports/reexports/本地 import 调用）
+    pub interproc: FileInterprocInfo,
 }
 
 pub fn analyze_file(
@@ -46,9 +49,22 @@ pub fn analyze_file(
             } else {
                 Vec::new()
             };
+            // 快路径：无 import/require/export-from 语法时无需扫描本地跨文件调用
+            let needs_interproc = source.contains("import")
+                || source.contains("require")
+                || (source.contains("export") && source.contains("from"));
+            let interproc = if needs_interproc {
+                crate::taint::collect_file_info(ctx)
+            } else {
+                FileInterprocInfo {
+                    module_key: crate::analysis::graph::strip_extension(rel_path),
+                    ..Default::default()
+                }
+            };
             FileOutput {
                 diagnostics,
                 specifiers,
+                interproc,
             }
         },
     )
@@ -57,7 +73,11 @@ pub fn analyze_file(
 fn shape_diag(rel_path: &str, ctx: &FileContext, mut raw: RawDiag) -> Diagnostic {
     let (line, column) = ctx.line_col(raw.span.start);
     // 证据链事件的 line/column 统一在整形点换算（M3 T3.1：SARIF relatedLocations 消费面）
+    // O1c：跨文件事件（file Some）已带目标文件行号，只整形同文件事件（file None）
     for ev in &mut raw.path_events {
+        if ev.file.is_some() {
+            continue;
+        }
         let (l, c) = ctx.line_col(ev.offset);
         ev.line = l;
         ev.column = c;

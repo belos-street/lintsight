@@ -13,6 +13,7 @@ use oxc_ast::AstKind;
 use oxc_span::{GetSpan, Span};
 use oxc_syntax::symbol::SymbolId;
 
+use super::interproc::{instantiate_return_facts, instantiate_sink_chain, parse_param_marker};
 use super::resolve::{
     dom_sink_target, jsx_attribute_target, resolve_call_target, resolve_member_source,
     CALLBACK_ITER_METHODS, URL_KEYS,
@@ -21,7 +22,7 @@ use super::state::{
     collapse_to_whole, merge_fact_chains, normalize_facts, BlockState, FieldPath, TaintFact,
     TaintValue,
 };
-use super::{event_owned, EventKind, SinkHit, TaintTables, MAX_CALLBACK_DEPTH};
+use super::{event_owned, EventKind, InterprocEnv, SinkHit, TaintTables, MAX_CALLBACK_DEPTH};
 use crate::context::FileContext;
 use crate::context::{FrameworkIndex, LocalFunctionIndex};
 use crate::protocol::PathEvent;
@@ -38,6 +39,8 @@ pub(crate) struct Analyzer<'a, 't> {
     /// 当前 CFG 块内已重放过的局部调用点（span.start）→ 避免 eval 与 process_node 重复执行
     pub(crate) processed_local_calls: BTreeSet<u32>,
     pub(crate) hits: Vec<SinkHit>,
+    /// O1c 跨文件摘要环境（None = 纯过程内分析，行为与 O1b 完全一致）
+    pub(crate) interproc: Option<&'t InterprocEnv>,
 }
 
 fn project_member(facts: &[TaintFact], key: &str) -> TaintValue {
@@ -172,6 +175,7 @@ impl<'a, 't> Analyzer<'a, 't> {
     }
 
     pub(crate) fn process_node(&mut self, node_idx: u32, state: &mut BlockState) {
+        // (visibility pub(crate): O1c 摘要计算复用)
         match self.kind(node_idx) {
             // const x = <tainted> / const { a } = <tainted> / const [x] = <tainted>
             AstKind::VariableDeclarator(vd) => {
@@ -234,7 +238,10 @@ impl<'a, 't> Analyzer<'a, 't> {
                             }
                         }
                     }
-                } else {
+                } else if self
+                    .eval_imported_call(call, state, &mut Vec::new())
+                    .is_none()
+                {
                     // 局部函数副作用（sink 在函数体内）一层重放；返回值由 eval 路径消费
                     let _ = self.apply_local_function_call(call, state, &mut Vec::new());
                 }
@@ -316,13 +323,108 @@ impl<'a, 't> Analyzer<'a, 't> {
         offset: u32,
     ) {
         chain.push(event_owned(EventKind::Sink, &func.0, &func.1, offset));
-        if !self.hits.iter().any(|h| h.span.start == span.start) {
+        if !self
+            .hits
+            .iter()
+            .any(|h| h.file.is_none() && h.span.start == span.start)
+        {
             self.hits.push(SinkHit {
                 span,
                 func,
                 events: chain,
+                file: None,
+                line: None,
+                column: None,
             });
         }
+    }
+
+    fn record_remote_hit(
+        &mut self,
+        file: String,
+        line: u32,
+        column: u32,
+        span: Span,
+        func: (String, String),
+        events: Vec<PathEvent>,
+    ) {
+        if self
+            .hits
+            .iter()
+            .any(|h| h.file.as_deref() == Some(file.as_str()) && h.span.start == span.start)
+        {
+            return;
+        }
+        self.hits.push(SinkHit {
+            span,
+            func,
+            events,
+            file: Some(file),
+            line: Some(line),
+            column: Some(column),
+        });
+    }
+
+    /// O1c：本地 import 调用 → 实例化摘要（返回值 / sink 效果）。
+    /// 返回 None 表示不是可解析的本地模块调用（保持原局部函数重放路径）。
+    fn eval_imported_call(
+        &mut self,
+        call: &'a CallExpression<'a>,
+        state: &mut BlockState,
+        events: &mut Vec<PathEvent>,
+    ) -> Option<TaintValue> {
+        let env = self.interproc?;
+        let (summary, export_name) = env.lookup_call(self.ctx, call)?;
+        let mut args: Vec<TaintValue> = Vec::new();
+        for arg in &call.arguments {
+            match arg {
+                oxc_ast::ast::Argument::SpreadElement(sp) => {
+                    let facts = self.eval(&sp.argument, state, events);
+                    args.push(collapse_to_whole(&facts));
+                }
+                _ => {
+                    if let Some(expr) = arg.as_expression() {
+                        let mut side = Vec::new();
+                        let facts = self.eval(expr, state, &mut side);
+                        args.push(facts);
+                    } else {
+                        args.push(Vec::new());
+                    }
+                }
+            }
+        }
+
+        for sink in &summary.sinks {
+            let call_ev = PathEvent {
+                kind: "propagation",
+                node: format!("call {export_name}"),
+                offset: call.span.start,
+                line: 0,
+                column: 0,
+                file: None,
+            };
+            if let Some(chain) = instantiate_sink_chain(&sink.events, &args, call_ev) {
+                self.record_remote_hit(
+                    sink.file.clone(),
+                    sink.line,
+                    sink.column,
+                    sink.span,
+                    sink.func.clone(),
+                    chain,
+                );
+            }
+        }
+
+        let mut out: TaintValue = Vec::new();
+        for fact in &summary.returns {
+            let has_marker = fact.chain.iter().any(|ev| parse_param_marker(ev).is_some());
+            if has_marker {
+                out.extend(instantiate_return_facts(fact, &args));
+            } else {
+                out.push(fact.clone());
+            }
+        }
+        Some(normalize_facts(out))
     }
 
     fn sink_facts(
@@ -515,7 +617,7 @@ impl<'a, 't> Analyzer<'a, 't> {
     }
 
     /// 表达式污点求值（O1b：返回字段敏感污染值；空 Vec = 清洁）。
-    fn eval(
+    pub(crate) fn eval(
         &mut self,
         expr: &'a Expression<'a>,
         state: &mut BlockState,
@@ -584,6 +686,8 @@ impl<'a, 't> Analyzer<'a, 't> {
                         }
                         _ => Vec::new(),
                     }
+                } else if let Some(returned) = self.eval_imported_call(call, state, events) {
+                    returned
                 } else {
                     self.apply_local_function_call(call, state, events)
                 }
@@ -639,6 +743,7 @@ impl<'a, 't> Analyzer<'a, 't> {
                                         offset: obj.span.start,
                                         line: 0,
                                         column: 0,
+                                        file: None,
                                     });
                                 }
                                 facts.push(fact);
@@ -674,6 +779,7 @@ impl<'a, 't> Analyzer<'a, 't> {
                     offset: t.span.start,
                     line: 0,
                     column: 0,
+                    file: None,
                 });
                 vec![TaintFact::whole(chain)]
             }
@@ -697,6 +803,7 @@ impl<'a, 't> Analyzer<'a, 't> {
                     offset: b.span.start,
                     line: 0,
                     column: 0,
+                    file: None,
                 });
                 vec![TaintFact::whole(chain)]
             }

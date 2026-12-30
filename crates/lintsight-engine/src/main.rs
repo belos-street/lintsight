@@ -16,6 +16,7 @@
 mod analysis;
 mod analyze;
 mod context;
+mod interproc;
 mod protocol;
 mod rules;
 mod taint;
@@ -153,6 +154,7 @@ fn main() {
 
     let mut diagnostics = Vec::new();
     let mut scanned = 0usize;
+    let mut interproc_infos: Vec<(String, crate::taint::FileInterprocInfo)> = Vec::new();
     // FR-304②：词法 import 边表（扩展名剥离归一；解析口径与 arch-boundaries 一致）。
     // node2real：剥离键 → 真实 rel 路径（诊断 file 必须用真实路径，合并层按
     // scanRel 映射回报告文件）
@@ -160,6 +162,7 @@ fn main() {
     let mut node2real: BTreeMap<String, String> = BTreeMap::new();
     for (out, rel) in file_results.into_iter().flatten() {
         diagnostics.extend(out.diagnostics);
+        interproc_infos.push((rel.clone(), out.interproc));
         if want_cycles {
             let node = graph::strip_extension(&rel);
             node2real.entry(node.clone()).or_insert(rel.clone());
@@ -175,6 +178,20 @@ fn main() {
             }
         }
         scanned += 1;
+    }
+
+    // O1c：跨文件/跨过程 taint（摘要不动点 + 跨文件证据链补全；过程内结果保持不变）
+    let cross_diags = interproc::analyze_cross_file(&root, &interproc_infos, &ts_paths);
+    if !cross_diags.is_empty() {
+        let existing: std::collections::BTreeSet<(String, String, u32)> = diagnostics
+            .iter()
+            .map(|d| (d.rule_id.clone(), d.file.clone(), d.span.offset))
+            .collect();
+        for d in cross_diags {
+            if !existing.contains(&(d.rule_id.clone(), d.file.clone(), d.span.offset)) {
+                diagnostics.push(d);
+            }
+        }
     }
 
     if want_cycles {

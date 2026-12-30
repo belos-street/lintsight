@@ -37,20 +37,27 @@
 //! （source → propagation* → [sanitizer] → sink），平台 AI 研判（FR-601）依赖。
 
 mod eval;
+mod interproc;
 mod resolve;
 mod state;
 
 use std::collections::BTreeMap;
 
-use oxc_ast::ast::Expression;
+use oxc_ast::ast::{CallExpression, Expression};
 use oxc_span::Span;
 
 use crate::context::{FileContext, FrameworkRole, ModuleKind};
 use crate::protocol::PathEvent;
 
 use eval::Analyzer;
+use interproc::resolve_import_call_key;
 use resolve::ResolvedTarget;
 use state::BlockState;
+
+pub(crate) use interproc::{
+    collect_file_info, parse_param_marker, run_with_interproc as run_interproc_hits,
+    summarize_exports_in_context, FileInterprocInfo, FunctionSummary,
+};
 
 /// 回调体重放最大递归深度（O5）：避免嵌套 map/forEach 回调递归重放导致栈溢出；
 /// 超限按保守截断（宁可漏报不可挂起/崩溃）。
@@ -86,6 +93,7 @@ pub(crate) fn event_owned(kind: EventKind, obj: &str, func: &str, offset: u32) -
         offset,
         line: 0,
         column: 0,
+        file: None,
     }
 }
 
@@ -277,18 +285,44 @@ impl TaintTables {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct SinkHit {
     pub span: Span,
     /// sink 函数（owned，arena 释放后仍存活）
     pub func: (String, String),
     /// 证据链：source → propagation* → [sanitizer] → sink
     pub events: Vec<PathEvent>,
+    /// O1c：sink 所在文件（None = 当前分析文件；Some = 跨文件摘要 sink）
+    pub file: Option<String>,
+    pub line: Option<u32>,
+    pub column: Option<u32>,
 }
 
-fn run_with_budget_inner(
-    ctx: &FileContext,
-    tables: &TaintTables,
+/// O1c 跨文件摘要环境：供 Analyzer 解析本地 import 调用并实例化返回/ sink 效果。
+#[derive(Default, Clone)]
+pub(crate) struct InterprocEnv {
+    pub summaries: BTreeMap<(String, String), FunctionSummary>,
+    pub aliases: BTreeMap<(String, String), (String, String)>,
+}
+
+impl InterprocEnv {
+    pub(crate) fn lookup_call(
+        &self,
+        ctx: &FileContext,
+        call: &CallExpression,
+    ) -> Option<(FunctionSummary, String)> {
+        let key = resolve_import_call_key(ctx, call)?;
+        let actual = self.aliases.get(&key).unwrap_or(&key);
+        let summary = self.summaries.get(actual)?.clone();
+        Some((summary, key.1))
+    }
+}
+
+fn run_with_budget_inner<'a, 't>(
+    ctx: &'a FileContext<'a>,
+    tables: &'t TaintTables,
     max_iters_override: Option<usize>,
+    interproc: Option<&'t InterprocEnv>,
 ) -> (Vec<SinkHit>, bool) {
     tables
         .validate()
@@ -304,6 +338,7 @@ fn run_with_budget_inner(
         callback_depth: 0,
         processed_local_calls: std::collections::BTreeSet::new(),
         hits: Vec::new(),
+        interproc,
     };
 
     let mut in_state: BTreeMap<u32, BlockState> = BTreeMap::new();
@@ -349,7 +384,17 @@ fn run_with_budget_inner(
 }
 
 pub fn run(ctx: &FileContext, tables: &TaintTables) -> Vec<SinkHit> {
-    let (hits, _) = run_with_budget_inner(ctx, tables, None);
+    let (hits, _) = run_with_budget_inner(ctx, tables, None, None);
+    hits
+}
+
+/// O1c：带跨文件摘要环境的 taint 分析（保留过程内分析 + 追加跨文件调用解析）
+pub(crate) fn run_with_interproc(
+    ctx: &FileContext,
+    tables: &TaintTables,
+    env: &InterprocEnv,
+) -> Vec<SinkHit> {
+    let (hits, _) = run_with_budget_inner(ctx, tables, None, Some(env));
     hits
 }
 
@@ -360,5 +405,5 @@ pub(crate) fn run_with_budget(
     tables: &TaintTables,
     max_iters: usize,
 ) -> (Vec<SinkHit>, bool) {
-    run_with_budget_inner(ctx, tables, Some(max_iters))
+    run_with_budget_inner(ctx, tables, Some(max_iters), None)
 }

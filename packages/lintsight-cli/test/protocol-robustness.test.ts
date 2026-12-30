@@ -83,7 +83,8 @@ describe('O5 parseEngineRecord 边界与随机畸形记录', () => {
           node: 'fs.readdirSync',
           offset: 0,
           line: 1,
-          column: 1
+          column: 1,
+          file: 'src/upstream.ts'
         },
         { kind: 'sink', node: 'fs.readFileSync', offset: 4, line: 1, column: 5 }
       ]
@@ -126,7 +127,9 @@ describe('O5 parseEngineRecord 边界与随机畸形记录', () => {
       [{ kind: 'source', node: 1, offset: 0, line: 1, column: 1 }],
       [{ kind: 'source', node: 'x', offset: NaN, line: 1, column: 1 }],
       [{ kind: 'source', node: 'x', offset: 0, line: Infinity, column: 1 }],
-      [{ kind: 'sink', node: 'x', offset: -1, line: 1, column: 1 }]
+      [{ kind: 'sink', node: 'x', offset: -1, line: 1, column: 1 }],
+      [{ kind: 'source', node: 'x', offset: 0, line: 1, column: 1, file: '' }],
+      [{ kind: 'source', node: 'x', offset: 0, line: 1, column: 1, file: 1 }]
     ]
     const invalid: unknown[] = [
       null,

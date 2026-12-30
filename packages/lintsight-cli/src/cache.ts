@@ -25,8 +25,8 @@ import { createLogger } from '@lintsight/shared'
 import { resolveOxlintBin } from './oxlint-bridge'
 
 const CACHE_SUBDIR = 'cache'
-/** v4（O2）：条目只存 oxlint 原始诊断（不含 baselineStatus，baseline 不进缓存）；旧条目随 contract@4 盐自然失效 */
-const ENTRY_VERSION = 4
+/** v5（O1c）：条目只存 oxlint 原始诊断（不含 baselineStatus，baseline 不进缓存）；旧条目随 contract@5 盐自然失效 */
+const ENTRY_VERSION = 5
 const log = createLogger('debug')
 
 export interface CacheContext {

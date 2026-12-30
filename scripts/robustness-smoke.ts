@@ -150,7 +150,7 @@ async function main(): Promise<void> {
     if (JSON.stringify(report) !== JSON.stringify(report2)) {
       throw new Error('two --no-cache runs produced different reports')
     }
-    if (report.contractVersion !== '4') {
+    if (report.contractVersion !== '5') {
       throw new Error(`unexpected contractVersion: ${report.contractVersion}`)
     }
     if (!report.diagnostics.some((d) => d.ruleId === 'eslint/no-var')) {

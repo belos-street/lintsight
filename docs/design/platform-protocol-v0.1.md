@@ -14,7 +14,7 @@
 ```jsonc
 {
   "version": 1,
-  "contractVersion": "4",
+  "contractVersion": "5",
   "fingerprintVersion": "2",
   "entries": [{ "fingerprint": "<sha256>", "ruleId": "...", "file": "...", "line": 42, "note": "..." }]
 }
@@ -25,7 +25,7 @@
 
 ## 3. 报告输出字段（输入平台）
 
-- JSON 报告 `contractVersion: "4"`，summary 含 `error/warning/info/newError/newWarning/baselineSuppressed`；
+- JSON 报告 `contractVersion: "5"`，summary 含 `error/warning/info/newError/newWarning/baselineSuppressed`；
 - 诊断：`ruleId/severity/message/file/span/fingerprint/fingerprintV2/fingerprintVersion/owner/pathEvents?/baselineStatus?`；
 - O1c 起 `pathEvents[]` 可含可选 `file`（相对 root POSIX 路径；跨文件事件），SARIF `codeFlows`/`relatedLocations` 按事件文件输出；
 - SARIF `results[].partialFingerprints`：`lintsightFingerprintV1` + `lintsightFingerprintV2`；`existing` 结果带 `suppressions`（external/accepted）与 `properties.baselineStatus`。
@@ -39,4 +39,4 @@
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
-| v0.1 | 2026-12-30 | 初版参考草案：baseline/报告字段/回传建议（平台评审另行进行） |
+| v0.1 | 2026-12-30 | 初版参考草案：baseline/报告字段/回传建议（平台评审另行进行）；O1c 后当前契约 v5（PathEvent.file） |

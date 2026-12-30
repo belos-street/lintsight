@@ -119,31 +119,33 @@
 
 ## 5. O1c：调用图 + 跨过程/跨文件 taint（预估 15~30 人日，先设计再实现）
 
+> 状态（2026-12-30）：✅ **已完成 v0**——设计 [design-m4-v0.1.md](../design/design-m4-v0.1.md) + 证据 [interproc-taint-v0.1.md](../spikes/interproc-taint-v0.1.md)；摘要不动点 + `PathEvent.file`（契约 v5 + `report-v5.json`）。
+
 **前置**：先产出 `docs/design/design-m4-v0.1.md` 与 spike（`docs/spikes/interproc-taint-v0.1.md`），评审通过后拆执行级任务。
 
 **设计与协议关键点**
-- [ ] 分析阶段拆分（`crates/lintsight-engine/src/main.rs`）：
-  1. 单文件 parse/semantic 产出函数表、import/export 绑定、调用点（callee 解析到 Symbol/模块）；
-  2. 构建模块依赖图（复用 `analysis/graph.rs`，扩展为含符号的调用图）；
-  3. 过程间摘要/不动点传播（函数摘要：参数→返回、参数→sink、source→返回）；
-  4. 按原文件/span 回填诊断。
-  - 并发策略：阶段 1 可 rayon 并行；阶段 3 图计算主线程（或按 SCC 并行）；保持 `collect` 保序与确定性。
-- [ ] 跨文件证据链协议演进：
-  - `PathEvent` 当前只有 `offset/line/column`，跨文件事件需要 `file`（可选字段，相对 root 的 POSIX 路径）；
-  - 方案 A：`PathEvent.file` 可选字段 + 向后兼容（省略 = 同诊断文件），`CONTRACT_VERSION` 升 `3`；方案 B：新增 `crossFilePathEvents`（不推荐，消费面复杂）。
-  - 需评审：SARIF `codeFlows` 的 `physicalLocation.artifactLocation.uri` 按事件文件输出；golden 报告 `report-v3.json`；缓存键/指纹（O4）覆盖跨文件上下文。
-- [ ] 调用图覆盖边界（写进设计与 falsePositives）：
-  - 仅静态可解析调用（字面量 import/require、同文件函数声明/表达式）；动态属性调用、高阶函数、框架路由注册作为保守边界（漏报不误报）；
-  - 递归/互递归用摘要不动点（最大迭代上限 + 结果确定性）；
-  - 上下文敏感度：v0 计划 1-CFA 或 k-limited（设计评审定），记录性能预算。
-- [ ] 新规则与验证：
-  - 先以现有 `no-path-traversal` / `no-command-injection` / `no-ssrf` 跨文件变体做验收；不立即新增规则，先证明召回与误报可控；
-  - 用 corpus 中 `juice-shop` 路由/服务分层样例对照；性能预算：10 万行库保持 <1s 量级目标（以实测为准，新增 bench 场景）。
-- **验收标准**：
-  - `PathEvent` 含 `file` 时 SARIF/JSON 消费面正确，`report-v3.json` 评审通过；
-  - 至少 3 个跨文件真阳性用例 + 3 个跨文件 FP 防护用例；
-  - corpus 漂移归因、`corpus:recall` 不下降、bench 门禁通过；
-  - 若设计评审否决（复杂度/收益不匹配），在 `design-m4` 记录否决理由并关闭 O1c，保留 O1a/O1b。
+- [x] 分析阶段拆分（`crates/lintsight-engine/src/main.rs`）：
+  1. 单文件 parse/semantic 产出函数表、import/export 绑定、本地 import 调用点（`analyze.rs` + `taint/interproc.rs::collect_file_info`）；
+  2. 解析 import/reexport 别名图（`interproc.rs::resolve_export_key`），确定需摘要的 `(module, export)` 键；
+  3. 过程间摘要/不动点传播（`taint/interproc.rs`：参数 marker → 返回/sink 摘要，`interproc.rs` 最多 6 轮收敛；复用 O1b Analyzer 求值）；
+  4. 带 `InterprocEnv` 扫描调用方，按 sink 文件/span 回填跨文件诊断并与过程内去重。
+  - 并发策略：Stage 1 沿用 rayon 文件并行；摘要/Stage 3 当前顺序确定性实现（仅按需解析被本地 import 引用的文件；bench 生成语料无本地 import 走快路径）；后续可按 SCC/并行轮次优化。
+- [x] 跨文件证据链协议演进：
+  - `PathEvent` 新增可选 `file`（相对 root POSIX 路径；省略 = 诊断同文件）；
+  - 采用方案 A：向后兼容，`CONTRACT_VERSION` 升 `5`（O2 后）；方案 B `crossFilePathEvents` 否决（双轨消费面复杂）；
+  - SARIF `codeFlows`/`relatedLocations` 按事件文件 URI 输出（O3 预留 `ev.file ?? d.file`）；golden 切换 `report-v5.json`；缓存 `contract@5` 盐。
+- [x] 调用图覆盖边界（写入 `design-m4` 与文档）：
+  - 仅静态可解析本地 import/require（ESM named/default/namespace、CJS 字面量 require 解构）；动态 import、对象方法、高阶函数/回调跨文件、解构参数/rest 保守跳过；
+  - 递归/互递归用摘要不动点（`MAX_ROUNDS=6` + 确定性排序）；
+  - 上下文敏感度：v0 定稿为 0-CFA 函数摘要（参数 marker 替换）；1-CFA/k-limited 留后续，有真实语料收益再评估。
+- [x] 新规则与验证：
+  - 现有 7 条 taint 规则跨文件变体自动生效（wrapper sink / 返回 source / passthrough / 多跳 / re-export / default / namespace；含 path-traversal / command-injection 集成断言）；
+  - 语料回归：`corpus:check` 3453 诊断基线一致（无漂移）；`corpus:recall` 17 保持；`bench` 门禁通过。
+- **验收标准（已达成）**：
+  - `PathEvent.file` 时 SARIF/JSON 消费面正确（协议/ SARIF 测试 + `report-v5.json`）；
+  - 集成测试 `tests/interproc.rs` 覆盖 ≥3 跨文件真阳性 + ≥3 跨文件 FP 防护（wrapper sink/返回 source/passthrough/多跳/规则泛化；字面量/ sanitizer/clean helper/未污变量/缺失模块）；
+  - corpus 漂移逐条归因（无漂移）、`corpus:recall` 不下降、bench 门禁通过；
+  - 设计评审通过并落地（无否决）。
 
 ## 6. 里程碑与出口
 

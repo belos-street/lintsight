@@ -8,7 +8,7 @@ import { formatSarif, toArtifactUri, type SarifRuleMeta } from '../src/sarif'
 import { assertValidSarif, parseValidSarif } from './sarif-schema'
 
 const report = {
-  contractVersion: '4',
+  contractVersion: '5',
   files: 2,
   summary: {
     error: 1,
@@ -20,7 +20,7 @@ const report = {
   },
   diagnostics: [
     {
-      contractVersion: '4',
+      contractVersion: '5',
       ruleId: 'lintsight-engine/no-path-traversal',
       severity: 'error',
       message:
@@ -49,7 +49,7 @@ const report = {
       ]
     },
     {
-      contractVersion: '4',
+      contractVersion: '5',
       ruleId: 'lintsight/no-sync-io-in-async',
       severity: 'warning',
       message: 'sync io in async',
@@ -61,7 +61,7 @@ const report = {
       owner: 'lintsight-js' as const
     },
     {
-      contractVersion: '4',
+      contractVersion: '5',
       ruleId: 'typescript/tsconfig-error',
       severity: 'info',
       message: "Option 'baseUrl' is deprecated.",
@@ -294,7 +294,7 @@ describe('O3 SARIF 官方 schema 合规与 URI 编码', () => {
 
   test('空诊断报告通过官方 schema（rules/results 为空数组）', () => {
     const emptyReport = {
-      contractVersion: '4',
+      contractVersion: '5',
       files: 0,
       summary: {
         error: 0,
@@ -314,7 +314,7 @@ describe('O3 SARIF 官方 schema 合规与 URI 编码', () => {
 
   test('0 行列坐标夹取后通过官方 schema（含事件位置）', () => {
     const zeroReport = {
-      contractVersion: '4',
+      contractVersion: '5',
       files: 1,
       summary: {
         error: 1,

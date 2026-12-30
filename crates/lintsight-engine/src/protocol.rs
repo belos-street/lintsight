@@ -58,7 +58,8 @@ pub struct Span {
 /// taint 证据链事件（design-m2 §4.2 附录 C v0）：kind ∈ source|propagation|sanitizer|sink。
 /// line/column（1-based）随 offset 由 FileContext 行号表换算——SARIF
 /// relatedLocations 消费面需要行号定位（M3 T3.1）。
-#[derive(Debug, Clone, Serialize)]
+/// O1c：`file` 可选（相对 root 的 POSIX 路径；省略 = 与诊断同文件）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PathEvent {
     pub kind: &'static str,
     /// 如 "fs.readdirSync" / "path.join" / "path.basename"
@@ -66,6 +67,8 @@ pub struct PathEvent {
     pub offset: u32,
     pub line: u32,
     pub column: u32,
+    #[serde(rename = "file", skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

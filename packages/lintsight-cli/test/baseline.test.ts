@@ -39,7 +39,7 @@ function diag(
   severity: 'error' | 'warning' = 'error'
 ): LintsightDiagnostic {
   return {
-    contractVersion: '4',
+    contractVersion: '5',
     ruleId: 'eslint/no-var',
     severity,
     message: 'Unexpected var',
@@ -57,7 +57,7 @@ describe('O2 baseline 文件解析与匹配', () => {
     const res = parseBaseline(
       JSON.stringify({
         version: 1,
-        contractVersion: '4',
+        contractVersion: '5',
         fingerprintVersion: '2',
         generatedAt: '2026-12-30T00:00:00.000Z',
         toolVersion: '0.0.1',
@@ -147,7 +147,7 @@ describe('O2 baseline 文件解析与匹配', () => {
     const dir = await mkdtemp(path.join(TMP, 'write-'))
     const file = path.join(dir, 'nested', 'baseline.json')
     const meta = {
-      contractVersion: '4',
+      contractVersion: '5',
       toolVersion: '0.0.1',
       generatedAt: '2026-12-30T00:00:00.000Z'
     }
@@ -165,7 +165,7 @@ describe('O2 baseline 文件解析与匹配', () => {
     const raw = JSON.parse(await readFile(file, 'utf8'))
     expect(raw).toMatchObject({
       version: 1,
-      contractVersion: '4',
+      contractVersion: '5',
       fingerprintVersion: '2',
       generatedAt: meta.generatedAt,
       toolVersion: meta.toolVersion
@@ -247,7 +247,7 @@ describe('O2 pipeline baseline 集成', () => {
         await readFile(path.join(dir, baselineFile), 'utf8')
       )
       expect(saved.ok).toBe(true)
-      expect(saved.baseline!.contractVersion).toBe('4')
+      expect(saved.baseline!.contractVersion).toBe('5')
       expect(saved.baseline!.entries).toHaveLength(all.length)
 
       const r1 = await runPipeline(['.'], {
@@ -257,7 +257,7 @@ describe('O2 pipeline baseline 集成', () => {
       })
       expect(r1.exitCode).toBe(0)
       expect(r1.report).not.toBeNull()
-      expect(r1.report!.contractVersion).toBe('4')
+      expect(r1.report!.contractVersion).toBe('5')
       expect(r1.report!.diagnostics).toEqual([])
       expect(r1.report!.summary).toEqual({
         error: 0,
@@ -406,7 +406,7 @@ describe('O2 pipeline baseline 集成', () => {
 
       // 换空基线（内容缓存仍命中）→ 立即报出原有问题 exit 1
       await writeBaseline(path.join(dir, baselineFile), [], {
-        contractVersion: '4',
+        contractVersion: '5',
         toolVersion: '0.0.1'
       })
       const r = await runPipeline(['.'], { cwd: dir, baseline: baselineFile })
@@ -431,7 +431,7 @@ describe('O2 pipeline baseline 集成', () => {
       ])
       expect(code1, err1).toBe(0)
       expect(err1).toContain('baseline written')
-      expect(JSON.parse(out1).contractVersion).toBe('4')
+      expect(JSON.parse(out1).contractVersion).toBe('5')
 
       const p2 = run([
         '.',

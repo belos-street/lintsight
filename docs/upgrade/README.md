@@ -9,7 +9,7 @@
 
 | 编号 | 主题 | 优先级 | 预估（人日） | 依赖 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| [O1](o1-analysis-depth.md) | 分析深度（绑定感知 → 过程内增强 → 跨过程/跨文件 taint）+ 引擎 checker 扩展 + TSX/JSX 一等支持（O1b） | P1（战略） | 25~45 | O4（跨文件事件指纹）、O5 | 🔄 O1-M0/O1a/O1b 已完成；O1c 待启动 |
+| [O1](o1-analysis-depth.md) | 分析深度（绑定感知 → 过程内增强 → 跨过程/跨文件 taint）+ 引擎 checker 扩展 + TSX/JSX 一等支持（O1c） | P1（战略） | 25~45 | O4（跨文件事件指纹）、O5 | ✅ O1-M0/O1a/O1b/O1c 已完成（2026-12-30；跨文件 taint + 契约 v5） |
 | [O2](o2-baseline-suppression.md) | 本地基线过滤（平台抑制同步/协议不属本仓排期） | P1（按需） | 4~7 | O4 | ✅ 本地引擎部分已完成（2026-12-30；契约 v4 + report-v4 + CLI baseline）；平台向部分仅参考 backlog |
 | [O3](o3-sarif-compliance-upload.md) | SARIF 合规（官方 schema/元数据）+ 平台上传实测（消费方参考） | P1（本地部分） | 2~4 | — | ✅ 本地引擎部分已完成（2026-12-30；官方 schema 校验 + URI/元数据）；上传实测为消费方参考 |
 | [O4](o4-fingerprint-stability.md) | 指纹稳定性（context/relative-location v2） | P0（O2/O1 前置） | 3~5 | — | ✅ 已完成（2026-12-30；契约 v3 + report-v3 + SARIF 双键） |
@@ -47,7 +47,7 @@
 - **O1-M0（已完成，2026-12-29）**：binding-aware spike + 语料 FP/recall 基线（见 `docs/spikes/binding-aware-v0.1.md`、`binding-aware-v0.1-evidence.md`）。
 - **O1a（已完成，2026-12-29）**：绑定感知的 import/source/sink 解析（strict；ESM/CJS/require/解构/`node:`/`fs/promises`/框架参数角色；语料仅 ghost FP -1，recall 17 保持）。
 - **O1b（已完成，2026-12-29）** 过程内增强：字段/路径敏感、局部函数摘要、回调 span 索引、sanitizer/框架模型、type-aware spike 结论；TSX/JSX 一等支持 + 首批 2 条 checker（`no-html-injection` / `no-code-injection`）；见 `docs/spikes/taint-models-v0.1.md`、`docs/spikes/type-aware-taint-v0.1.md`。
-- **O1c（待启动）** 调用图 + 跨过程/跨文件 taint（需先产出 `design-m4` / spike 报告，并处理 `PathEvent.file` 协议演进）。
+- **O1c（已完成，2026-12-30）** 调用图 + 跨过程/跨文件 taint：`design-m4-v0.1.md` + `spikes/interproc-taint-v0.1.md`；摘要不动点 + `PathEvent.file`（契约 v5 + `report-v5.json`）；集成测试覆盖跨文件 TP/FP。
 
 O1 不阻塞 O2~O8；除有明确业务需求外，不建议跳过阶段 1 直接投入 O1c。
 
