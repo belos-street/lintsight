@@ -4,7 +4,8 @@
  * M3 补强：toolVersion / rules 元数据 / partialFingerprints / codeFlows + relatedLocations。
  */
 import { describe, expect, test } from 'bun:test'
-import { formatSarif, type SarifRuleMeta } from '../src/sarif'
+import { formatSarif, toArtifactUri, type SarifRuleMeta } from '../src/sarif'
+import { assertValidSarif, parseValidSarif } from './sarif-schema'
 
 const report = {
   contractVersion: '3',
@@ -68,7 +69,7 @@ const report = {
 }
 
 describe('formatSarif（SARIF 2.1.0）', () => {
-  const sarif = JSON.parse(formatSarif(report))
+  const sarif = parseValidSarif(formatSarif(report))
 
   test('顶层结构：$schema / version / runs[0].tool.driver', () => {
     expect(sarif.$schema).toBe('https://json.schemastore.org/sarif-2.1.0.json')
@@ -133,8 +134,8 @@ describe('formatSarif（SARIF 2.1.0）', () => {
         }
       ]
     }
-    const out = JSON.parse(formatSarif(zeroReport))
-    const r = out.runs[0].results[0]
+    const out = parseValidSarif(formatSarif(zeroReport))
+    const r = (out.runs as any)[0].results[0]
     expect(r.locations[0].physicalLocation.region).toEqual({
       startLine: 1,
       startColumn: 1
@@ -192,8 +193,12 @@ describe('formatSarif（SARIF 2.1.0）', () => {
         id: 'lintsight-engine/no-path-traversal',
         name: 'no-path-traversal',
         shortDescription: '外部可控文件名未消毒抵达 fs 读写（CWE-22）',
+        fullDescription: '外部可控文件名未消毒抵达 fs 读写（CWE-22）详细说明',
         defaultLevel: 'error',
-        helpUri: 'https://github.com/belos-street/lintsight#规则面'
+        helpUri:
+          'https://github.com/belos-street/lintsight#%E8%A7%84%E5%88%99%E9%9D%A2',
+        helpText: '避免将请求参数直接拼接进文件路径。',
+        tags: ['security', 'CWE-22']
       },
       {
         id: 'typescript/tsconfig-error',
@@ -201,24 +206,217 @@ describe('formatSarif（SARIF 2.1.0）', () => {
         defaultLevel: 'note'
       }
     ]
-    const out = JSON.parse(formatSarif(report, { rules: ruleMeta }))
+    const out = parseValidSarif(formatSarif(report, { rules: ruleMeta })) as any
     const rules = out.runs[0].tool.driver.rules
     expect(rules[0]).toEqual({
       id: 'lintsight-engine/no-path-traversal',
       name: 'no-path-traversal',
       shortDescription: { text: '外部可控文件名未消毒抵达 fs 读写（CWE-22）' },
+      fullDescription: {
+        text: '外部可控文件名未消毒抵达 fs 读写（CWE-22）详细说明'
+      },
       defaultConfiguration: { level: 'error' },
-      helpUri: 'https://github.com/belos-street/lintsight#规则面'
+      helpUri:
+        'https://github.com/belos-street/lintsight#%E8%A7%84%E5%88%99%E9%9D%A2',
+      help: { text: '避免将请求参数直接拼接进文件路径。' },
+      properties: { tags: ['security', 'CWE-22'] }
     })
     // 无 helpUri（oxlint-native）→ 不写该字段
     expect(rules[2].id).toBe('typescript/tsconfig-error')
     expect(rules[2].helpUri).toBeUndefined()
+    expect(rules[2].fullDescription).toBeUndefined()
+    expect(rules[2].help).toBeUndefined()
+    expect(rules[2].properties).toBeUndefined()
     expect(rules[2].defaultConfiguration).toEqual({ level: 'note' })
   })
 
   test('M3：toolVersion → driver.version + semanticVersion', () => {
-    const out = JSON.parse(formatSarif(report, { toolVersion: '0.3.0' }))
+    const out = parseValidSarif(
+      formatSarif(report, { toolVersion: '0.3.0' })
+    ) as any
     expect(out.runs[0].tool.driver.version).toBe('0.3.0')
     expect(out.runs[0].tool.driver.semanticVersion).toBe('0.3.0')
+  })
+})
+
+describe('O3 SARIF 官方 schema 合规与 URI 编码', () => {
+  test('正常报告（pathEvents/partialFingerprints/toolVersion/rules 元数据）通过官方 schema', () => {
+    const ruleMeta: SarifRuleMeta[] = [
+      {
+        id: 'lintsight-engine/no-path-traversal',
+        name: 'no-path-traversal',
+        shortDescription: '外部可控文件名未消毒抵达 fs 读写（CWE-22）',
+        fullDescription: '外部可控文件名未消毒抵达 fs 读写（CWE-22）',
+        defaultLevel: 'error',
+        helpUri:
+          'https://github.com/belos-street/lintsight#%E8%A7%84%E5%88%99%E9%9D%A2',
+        helpText: '使用白名单校验文件名。',
+        tags: ['security', 'CWE-22']
+      },
+      {
+        id: 'lintsight/no-sync-io-in-async',
+        name: 'no-sync-io-in-async',
+        shortDescription: '禁止在 async 函数内调用文件系统同步 API',
+        fullDescription: '禁止在 async 函数内调用文件系统同步 API',
+        defaultLevel: 'warning',
+        helpUri:
+          'https://github.com/belos-street/lintsight#%E8%A7%84%E5%88%99%E9%9D%A2'
+      },
+      {
+        id: 'typescript/tsconfig-error',
+        name: 'tsconfig-error',
+        shortDescription: 'tsconfig 诊断（type-aware 编排降级为 info）',
+        fullDescription: 'tsconfig 诊断（type-aware 编排降级为 info）',
+        defaultLevel: 'note'
+      }
+    ]
+    const text = formatSarif(report, {
+      toolVersion: '0.4.0',
+      rules: ruleMeta
+    })
+    const sarif = parseValidSarif(text) as any
+    expect(sarif.version).toBe('2.1.0')
+    expect(sarif.runs[0].tool.driver.version).toBe('0.4.0')
+    expect(sarif.runs[0].results[0].codeFlows).toBeDefined()
+    expect(sarif.runs[0].results[0].relatedLocations).toHaveLength(2)
+    expect(sarif.runs[0].results[0].partialFingerprints).toEqual({
+      lintsightFingerprintV1: 'f'.repeat(64),
+      lintsightFingerprintV2: '1'.repeat(64)
+    })
+  })
+
+  test('空诊断报告通过官方 schema（rules/results 为空数组）', () => {
+    const emptyReport = {
+      contractVersion: '3',
+      files: 0,
+      summary: { error: 0, warning: 0, info: 0 },
+      diagnostics: []
+    }
+    const sarif = parseValidSarif(formatSarif(emptyReport)) as any
+    expect(sarif.runs).toHaveLength(1)
+    expect(sarif.runs[0].results).toEqual([])
+    expect(sarif.runs[0].tool.driver.rules).toEqual([])
+  })
+
+  test('0 行列坐标夹取后通过官方 schema（含事件位置）', () => {
+    const zeroReport = {
+      contractVersion: '3',
+      files: 1,
+      summary: { error: 1, warning: 0, info: 0 },
+      diagnostics: [
+        {
+          ...report.diagnostics[0],
+          span: { offset: 0, length: 0, line: 0, column: 0 },
+          pathEvents: [
+            { kind: 'source', node: 'x', offset: 0, line: 0, column: 0 }
+          ]
+        }
+      ]
+    }
+    parseValidSarif(formatSarif(zeroReport))
+  })
+
+  test('带空格/中文/#/? 的路径 → 合法 URI reference 且输出转义', () => {
+    expect(toArtifactUri('src/lib/db.ts')).toBe('src/lib/db.ts')
+    expect(toArtifactUri('src\\lib\\db.ts')).toBe('src/lib/db.ts')
+    expect(toArtifactUri('src/带 空格/#x?.ts')).toBe(
+      'src/%E5%B8%A6%20%E7%A9%BA%E6%A0%BC/%23x%3F.ts'
+    )
+    expect(toArtifactUri('100%.ts')).toBe('100%25.ts')
+    expect(toArtifactUri('/abs/a b.ts')).toBe('/abs/a%20b.ts')
+
+    const specialReport = {
+      ...report,
+      diagnostics: [
+        {
+          ...report.diagnostics[1],
+          file: 'src/带 空格/#x?.ts',
+          pathEvents: [
+            {
+              kind: 'source',
+              node: 'req.query',
+              offset: 0,
+              line: 2,
+              column: 1
+            }
+          ]
+        }
+      ]
+    }
+    const sarif = parseValidSarif(formatSarif(specialReport)) as any
+    const result = sarif.runs[0].results[0]
+    expect(result.locations[0].physicalLocation.artifactLocation.uri).toBe(
+      'src/%E5%B8%A6%20%E7%A9%BA%E6%A0%BC/%23x%3F.ts'
+    )
+    expect(
+      result.relatedLocations[0].physicalLocation.artifactLocation.uri
+    ).toBe('src/%E5%B8%A6%20%E7%A9%BA%E6%A0%BC/%23x%3F.ts')
+  })
+
+  test('跨文件 PathEvent.file：事件使用自己的文件并编码（O1c 预留）', () => {
+    const crossFileReport = {
+      ...report,
+      diagnostics: [
+        {
+          ...report.diagnostics[0],
+          pathEvents: [
+            {
+              kind: 'source',
+              node: 'req.query',
+              offset: 0,
+              line: 2,
+              column: 1,
+              file: 'src/入口 文件.ts'
+            },
+            {
+              kind: 'sink',
+              node: 'fs.readFileSync',
+              offset: 5,
+              line: 9,
+              column: 3,
+              file: 'src/lib/target.ts'
+            }
+          ]
+        }
+      ]
+    }
+    const sarif = parseValidSarif(formatSarif(crossFileReport)) as any
+    const result = sarif.runs[0].results[0]
+    expect(
+      result.relatedLocations[0].physicalLocation.artifactLocation.uri
+    ).toBe('src/%E5%85%A5%E5%8F%A3%20%E6%96%87%E4%BB%B6.ts')
+    expect(
+      result.relatedLocations[1].physicalLocation.artifactLocation.uri
+    ).toBe('src/lib/target.ts')
+    expect(
+      result.codeFlows[0].threadFlows[0].locations[0].location.physicalLocation
+        .artifactLocation.uri
+    ).toBe('src/%E5%85%A5%E5%8F%A3%20%E6%96%87%E4%BB%B6.ts')
+  })
+
+  test('有/无规则目录两种 rules[] 均通过官方 schema', () => {
+    parseValidSarif(formatSarif(report))
+    parseValidSarif(
+      formatSarif(report, {
+        rules: [
+          {
+            id: 'lintsight/no-sync-io-in-async',
+            name: 'no-sync-io-in-async',
+            shortDescription: '禁止在 async 函数内调用文件系统同步 API',
+            fullDescription: '禁止在 async 函数内调用文件系统同步 API',
+            defaultLevel: 'warning',
+            helpUri:
+              'https://github.com/belos-street/lintsight#%E8%A7%84%E5%88%99%E9%9D%A2',
+            tags: ['performance']
+          }
+        ]
+      })
+    )
+  })
+
+  test('校验失败输出 instancePath + message（诊断可定位）', () => {
+    expect(() =>
+      assertValidSarif({ version: '2.1.0', runs: [{ results: 'bad' }] })
+    ).toThrow(/\/runs\/0\/results/)
   })
 })

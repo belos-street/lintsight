@@ -22,7 +22,8 @@ const plugin = pluginDefault as unknown as {
         category: string
         confidence: Confidence
         severity: 'error' | 'warning'
-        docs: { description: string }
+        tags: string[]
+        docs: { description: string; rationale: string }
       }
     }
   >
@@ -82,6 +83,18 @@ describe('规则注册表 CI 校验（T1.11）', () => {
       ).toBeGreaterThan(0)
       expect(['error', 'warning'], `${entry.ruleId}.defaultSeverity`).toContain(
         entry.defaultSeverity
+      )
+    }
+  })
+
+  test('注册表 tags/rationale 与插件 meta 一致（O3 SARIF 元数据源防漂移）', () => {
+    for (const [key, rule] of Object.entries(plugin.rules)) {
+      const entry = getRegistryEntry(`${PLUGIN_PREFIX}${key}`)
+      expect(entry!.tags ?? [], `${PLUGIN_PREFIX}${key}.tags`).toEqual(
+        rule.meta.tags
+      )
+      expect(entry!.rationale, `${PLUGIN_PREFIX}${key}.rationale`).toBe(
+        rule.meta.docs.rationale
       )
     }
   })

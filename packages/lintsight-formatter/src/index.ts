@@ -19,6 +19,8 @@ export interface PathEventLike {
   offset: number
   line: number
   column: number
+  /** O1c 预留：事件所在文件（缺省 = 诊断文件）；传入时 SARIF 使用事件自己的文件 */
+  file?: string
 }
 
 export interface ReportLike {

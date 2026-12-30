@@ -23,6 +23,10 @@ export interface RegistryEntry {
   confidence: Confidence
   /** 一句话规则说明（SARIF shortDescription）；JS 条目 = 插件 meta.docs.description */
   description: string
+  /** 详细说明（SARIF fullDescription；缺省回退 description） */
+  rationale?: string
+  /** 规则标签（SARIF properties.tags；如 CWE-22 / security） */
+  tags?: string[]
   /** 缺省严重级（SARIF defaultConfiguration.level）；JS 条目 = 插件 meta.severity */
   defaultSeverity: DefaultSeverity
   /** M2 双报消解（design-m2 §4.4）：本规则（engine 数据流版）命中时，
@@ -34,6 +38,8 @@ export interface RegistryEntry {
 export const registry: RegistryEntry[] = [
   {
     ruleId: 'lintsight/no-empty-catch',
+    rationale:
+      '空 catch 会静默吞掉错误，掩盖线上故障的根因；应处理、记录或重新抛出。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -43,6 +49,8 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-async-array-method',
+    rationale:
+      '数组方法不感知 Promise，async 回调返回的 Promise 被静默丢弃：forEach 的异常不会冒泡、map 的结果不是数据而是 Promise 数组、reduce 的聚合值是 Promise。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -52,6 +60,8 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-floating-promise',
+    rationale:
+      '未被接住的 Promise 一旦 reject 就是 unhandled rejection，线上表现为静默失败；M2 将由 typescript/no-floating-promises（type-aware）接管。',
     owner: 'lintsight-js',
     detection: 'local',
     status: 'active',
@@ -62,6 +72,8 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-swallowed-promise-error',
+    rationale:
+      '吞错是故障排查的第一障碍；至少应记录、上报或原样/包装抛出。与 no-unused-vars(caughtErrors) 分工：内置只管「未使用变量」，本条语义是「吞错」（未引用且无任何处理动作）。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -71,6 +83,8 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-closure-loop-var',
+    rationale:
+      'var 是函数级作用域，循环内闭包共享同一绑定，回调执行时读到的都是最后一次迭代的值；let 每次迭代独立绑定。与内置 eslint/no-loop-func 分工：内置覆盖所有函数表达式捕获（误报面宽）不启用，本条仅 var+捕获，语法可证。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -80,6 +94,8 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-array-map-side-effect',
+    rationale:
+      'map 的契约是「转换并产出新数组」，结果被丢弃说明意图是副作用，应使用 forEach；丢弃有返回值的映射结果多半是漏接 bug。回调漏 return 的场景由映射清单 array-callback-return 覆盖。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -89,6 +105,8 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-json-structured-clone',
+    rationale:
+      'JSON 往返会静默丢失 Date/Map/Set/undefined/函数/循环引用，是常见的数据损坏源；运行环境支持时用 structuredClone()。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -98,6 +116,8 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-ignored-reduce-result',
+    rationale:
+      'reduce 的契约是聚合产出；结果被丢弃说明遍历目的与写法不符，聚合逻辑多半白做。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -107,6 +127,8 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-empty-promise-catch',
+    rationale:
+      '空 catch 回调与空 catch 块同样危险；与 no-empty-catch 分工：本条管 promise 链的回调面。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -117,6 +139,8 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-async-constructor-call',
+    rationale:
+      'constructor 无法 await，异步初始化被静默丢弃；应显式 void（表明 fire-and-forget）或将初始化移出构造器。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -126,6 +150,8 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-sync-io-in-async',
+    rationale:
+      'async 的价值是让出事件循环；内部再调 *Sync 会阻塞整个进程，高并发下是吞吐杀手。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -135,6 +161,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-hardcoded-credentials',
+    tags: ['cwe-798', 'owasp-a07'],
+    rationale:
+      '硬编码凭证会随代码进仓库与构建产物，泄露后难以轮换；应走环境变量或密钥管理服务。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -145,6 +174,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-unsafe-regex',
+    tags: ['cwe-1333', 'owasp-a05'],
+    rationale:
+      '量词修饰的分组外层再接量词会造成指数级回溯，恶意输入即可打挂服务（ReDoS）。完整可判定性不存在，本条按静态特征保守报。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -154,6 +186,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-prototype-pollution-syntax',
+    tags: ['cwe-1321', 'owasp-a08'],
+    rationale:
+      '对 __proto__ 或 constructor.prototype 的写入会污染全局对象原型，影响所有对象实例——原型污染攻击的语法面。合并函数的数据流面由 M2 taint 接管（◆）。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -163,6 +198,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-child-process-nonliteral',
+    tags: ['cwe-78', 'owasp-a03'],
+    rationale:
+      '拼接用户输入进 shell 命令是命令注入的直接入口；固定命令 + 白名单参数校验，或用 execFile（不经 shell）。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -172,6 +210,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-non-literal-fs-filename',
+    tags: ['cwe-22', 'owasp-a01'],
+    rationale:
+      '用户可控路径未经规范化即可用 ../ 逃逸基目录。confidence=low：仅报告供复核，禁止进入 CI 门禁。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -181,6 +222,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-non-literal-require',
+    tags: ['cwe-94', 'owasp-a03'],
+    rationale:
+      '动态模块说明符让加载的代码不可审计，攻击者可借路径拼接加载恶意模块；动态装配场景应使用显式映射表。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -190,6 +234,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-weak-hash',
+    tags: ['cwe-327', 'owasp-a02'],
+    rationale:
+      'MD5/SHA1 已被证实存在碰撞攻击，用于完整性/签名场景不再安全；密码存储应用 bcrypt/argon2 等 KDF。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -199,6 +246,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-math-random-secret',
+    tags: ['cwe-338', 'owasp-a02'],
+    rationale:
+      'Math.random 是可预测的伪随机数，用于凭证/令牌生成等于可猜测。限定同语句赋值以维持 none 检测层；跨语句追踪属 local（M2）。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -209,6 +259,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-sensitive-storage',
+    tags: ['cwe-312', 'owasp-a02'],
+    rationale:
+      'Web Storage 可被任意同源脚本读取，XSS 一次即全丢；凭证应走 HttpOnly Cookie。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -218,6 +271,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-innerhtml-assignment',
+    tags: ['cwe-79', 'owasp-a03'],
+    rationale:
+      '动态 HTML 注入是 XSS 主入口；纯字面量是静态内容不触发（单 severity，降噪走 allow/ignore）。数据流级检测由 M2 taint 接管（◆）。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -227,6 +283,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-sql-concat',
+    tags: ['cwe-89', 'owasp-a03'],
+    rationale:
+      'SQL 语句内插用户输入即注入面；应使用参数化查询。检测特征：模板串以 SELECT/INSERT/UPDATE/DELETE 开头且含插值，或 SQL 字面量与非字面量拼接。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -236,6 +295,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-cors-wildcard',
+    tags: ['cwe-942', 'owasp-a05'],
+    rationale:
+      '通配/反射任意来源使跨站请求可携带凭证读取响应，扩大 XSS/CSRF 影响面；应配置显式白名单。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -246,6 +308,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-vm-dynamic-code',
+    tags: ['cwe-94', 'owasp-a03'],
+    rationale:
+      '动态脚本执行 = 任意代码执行；new Function 已由映射清单 no-new-func 覆盖，本条管 vm 模块的 run 系列。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -255,6 +320,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-insecure-cookie',
+    tags: ['cwe-614', 'cwe-1004', 'owasp-a05'],
+    rationale:
+      '缺 HttpOnly 可被脚本读取（XSS 窃取会话），缺 Secure 会经明文传输。与内置 unicorn/no-document-cookie 分工：内置管 document.cookie 赋值，本条管 Set-Cookie 字符串与框架 cookie 选项。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -265,6 +333,9 @@ export const registry: RegistryEntry[] = [
   // —— M3 召回扩充（juice-shop pending-human 收敛） ——
   {
     ruleId: 'lintsight/no-unsafe-trust-bypass',
+    tags: ['cwe-79', 'owasp-a03'],
+    rationale:
+      'bypassSecurityTrust* 把动态内容标记为可信，框架不再净化；与 no-innerhtml-assignment 互补——后者管 DOM sink，本条管「信任标记」入口。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -275,6 +346,9 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight/no-serve-index',
+    tags: ['cwe-548', 'owasp-a05'],
+    rationale:
+      '目录浏览是信息暴露面（CWE-548）：暴露文件名、大小、修改时间供攻击者枚举；应仅按已知文件名提供下载（:file 路由）。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
@@ -287,6 +361,7 @@ export const registry: RegistryEntry[] = [
   // —— M2 引擎规则（T2.3~T2.4 起；design-m2 §4.2 ruleId 命名空间 lintsight-engine/<name>） ——
   {
     ruleId: 'lintsight-engine/no-eval',
+    tags: ['cwe-95'],
     owner: 'lintsight-engine',
     detection: 'syntax',
     status: 'active',
@@ -296,6 +371,7 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight-engine/no-path-traversal',
+    tags: ['cwe-22'],
     owner: 'lintsight-engine',
     detection: 'taint',
     status: 'active',
@@ -307,6 +383,7 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight-engine/no-command-injection',
+    tags: ['cwe-78'],
     owner: 'lintsight-engine',
     detection: 'taint',
     status: 'active',
@@ -318,6 +395,7 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight-engine/no-ssrf',
+    tags: ['cwe-918'],
     owner: 'lintsight-engine',
     detection: 'taint',
     status: 'active',
@@ -327,6 +405,7 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight-engine/no-prototype-pollution-merge',
+    tags: ['cwe-1321'],
     owner: 'lintsight-engine',
     detection: 'taint',
     status: 'active',
@@ -367,6 +446,7 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight-engine/no-open-redirect',
+    tags: ['cwe-601'],
     owner: 'lintsight-engine',
     detection: 'taint',
     status: 'active',
@@ -379,6 +459,7 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight-engine/no-html-injection',
+    tags: ['cwe-79'],
     owner: 'lintsight-engine',
     detection: 'taint',
     status: 'active',
@@ -391,6 +472,7 @@ export const registry: RegistryEntry[] = [
   },
   {
     ruleId: 'lintsight-engine/no-code-injection',
+    tags: ['cwe-94', 'cwe-95'],
     owner: 'lintsight-engine',
     detection: 'taint',
     status: 'active',

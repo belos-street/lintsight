@@ -13,6 +13,7 @@
 - **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；6 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost，5586 文件）+ React/JSX 样本 2 文件（当前语料基线 5588 文件）作为语料库基线，诊断面漂移即评审信号；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
 - **fail-open**：引擎二进制缺失或崩溃 → 自动降级纯 M1 扫描，绝不阻塞业务流水线。
 - **确定性输出**：诊断按 (file, offset, ruleId) 排序；契约 v3（O4）提供双指纹：`fingerprint`（v1 兼容：span+message）与 **`fingerprintV2`**（上下文稳定：ruleId + file + 行文本归一化 hash + occurrence，对插行/无关编辑/message 变化稳定；SARIF 输出 `lintsightFingerprintV1`/`V2` 双键）。
+- **SARIF 2.1.0 合规**：输出通过官方 SARIF JSON Schema（draft-04）离线测试门禁；路径/`helpUri` 百分号编码；规则目录含 `shortDescription`/`fullDescription`/`defaultConfiguration`/`helpUri`/CWE `properties.tags`。
 - **内容哈希缓存**：oxlint（M1）诊断按文件缓存（含无诊断文件）；引擎诊断每轮基于全量扫描单元重算——降级恢复、全局图规则增量完整性、tsconfig/package.json 变更天然一致。配置/插件/type-aware 环境（tsconfig + tsgolint 版本）指纹变化自动失效；`--fix` 模式自动绕过。
 - **Vue SFC 支持**：虚拟块就地虚拟化（保 import 解析上下文），诊断位置 1:1 回映射；`--fix` 行数不变的 safe fix 差量回写。
 - **type-aware 编排**：`typeAware: true` 追加 oxlint `--type-aware`（tsgolint），伴生依赖缺失自动降级并提示。
@@ -283,13 +284,13 @@ bun run bench           # hyperfine 万行基准：<10s 硬门禁 + 引擎/端�
 
 - 基线漂移必须逐条评审后显式重建（`corpus:check -- --save`），与 version-policy 同款纪律。
 - juice-shop 召回对照：recalled 17 / pending-human 9（静态不可达，退出目标）/ 无静态锚点 85，静态可对照面召回率 65%，见 `docs/spikes/juice-shop-recall-v0.3.md`。
-- 规则行为变更视同破坏性变更：message 文案参与指纹计算，改动走显式评审。
+- 规则行为变更视同破坏性变更：v1 指纹与诊断消息契约包含 message 文案（v2 指纹不含 message），文案改动仍走显式评审。
 
 ## 开发
 
 ```bash
 bun install
-bun run test          # 全部 Bun 测试（自动构建规则集产物；当前 204 用例）
+bun run test          # 全部 Bun 测试（自动构建规则集产物；当前 213 用例）
 bun run lint          # dev-lint（0 警告基线）
 bun run format        # oxfmt
 bun run test:rust     # Rust 引擎测试（当前 101 用例）

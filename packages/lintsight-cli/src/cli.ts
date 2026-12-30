@@ -82,14 +82,20 @@ const result = await runPipeline(paths, {
 })
 if (result.error) logger.error(result.error)
 if (result.report) {
-  // SARIF 规则目录：注册表 → SarifRuleMeta（helpUri 仅自有规则给规则面锚点）
+  // SARIF 规则目录：注册表 → SarifRuleMeta（helpUri 仅自有规则给规则面锚点；
+  // 锚点中文必须百分号编码，否则违反 SARIF helpUri 的 uri format）
   const ruleCatalog: SarifRuleMeta[] = registry.map((e) => ({
     id: e.ruleId,
     name: e.ruleId.split('/').pop()!,
     shortDescription: e.description,
+    fullDescription: e.rationale ?? e.description,
     defaultLevel: e.defaultSeverity === 'error' ? 'error' : 'warning',
+    ...(e.tags?.length ? { tags: e.tags } : {}),
     ...(e.ruleId.startsWith('lintsight')
-      ? { helpUri: 'https://github.com/belos-street/lintsight#规则面' }
+      ? {
+          helpUri:
+            'https://github.com/belos-street/lintsight#%E8%A7%84%E5%88%99%E9%9D%A2'
+        }
       : {})
   }))
   const formatted = formatters[format as FormatName](result.report, {

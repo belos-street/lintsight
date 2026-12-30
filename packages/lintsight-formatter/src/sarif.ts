@@ -8,10 +8,14 @@
  * - rules[] 增强元数据（name/shortDescription/defaultConfiguration/helpUri）——
  *   元数据源 = @lintsight/diagnostic 注册表，由 cli 构建为 SarifRuleMeta[] 传入
  *   （本包零依赖铁律）；无条目的 oxlint-native 规则仅 id+name 兜底
- * - results[].partialFingerprints.lintsightFingerprintV1 ← 诊断指纹（平台侧稳定锚点）
+ * - results[].partialFingerprints.lintsightFingerprintV1 / V2 ← 诊断双指纹（O4）
  * - pathEvents → codeFlows（threadFlows[0].locations 按序 executionOrder）+ relatedLocations 双写；
  *   不写 kind 枚举字段（防 SARIF schema 违规），语义进 message.text
- * 快照测试锁定 schema（test/sarif.test.ts）。
+ * O3（本地合规）：
+ * - 官方 SARIF 2.1.0 JSON Schema 离线测试校验（test/sarif-schema.ts）
+ * - artifactLocation.uri / helpUri 合法 URI reference（路径逐段百分号编码）
+ * - 规则元数据 fullDescription / help.text / properties.tags 可选输出
+ * 快照 + schema 测试锁定（test/sarif.test.ts）。
  */
 
 import type { PathEventLike, ReportLike } from './index'
@@ -20,8 +24,14 @@ export interface SarifRuleMeta {
   id: string
   name?: string
   shortDescription?: string
+  /** 详细说明（SARIF fullDescription.text；注册表 rationale/description 来源） */
+  fullDescription?: string
   defaultLevel?: 'error' | 'warning' | 'note'
   helpUri?: string
+  /** 离线帮助文本（SARIF help.text，可选） */
+  helpText?: string
+  /** 规则标签（SARIF properties.tags，如 CWE 标签） */
+  tags?: string[]
 }
 
 export interface SarifOptions {
@@ -73,6 +83,20 @@ function toRegion(
   return { startLine: Math.max(1, line), startColumn: Math.max(1, column) }
 }
 
+/**
+ * 文件路径 → 合法 SARIF URI reference（O3）：
+ * - 反斜杠归一为 `/`；
+ * - 逐路径段 encodeURIComponent（保留 `/` 分隔符），空格/`#`/`?`/中文均转义；
+ * - 普通相对 POSIX 路径（`src/lib/db.ts`）保持不变。
+ */
+export function toArtifactUri(file: string): string {
+  return file
+    .replace(/\\/g, '/')
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/')
+}
+
 /** 证据链事件 → SARIF location（message 承载 kind 语义，不落 schema 外字段） */
 function eventLocation(
   file: string,
@@ -82,7 +106,8 @@ function eventLocation(
   return {
     ...(id !== undefined ? { id } : {}),
     physicalLocation: {
-      artifactLocation: { uri: file },
+      // O1c 预留：跨文件事件优先使用事件自己的 file；当前同文件回落到诊断文件
+      artifactLocation: { uri: toArtifactUri(ev.file ?? file) },
       region: toRegion(ev.line, ev.column)
     },
     message: { text: `${ev.kind}: ${ev.node}` }
@@ -100,7 +125,7 @@ export function formatSarif(
   const results: SarifResult[] = report.diagnostics.map((d) => {
     const location: SarifLocation = {
       physicalLocation: {
-        artifactLocation: { uri: d.file },
+        artifactLocation: { uri: toArtifactUri(d.file) },
         region: toRegion(d.span.line, d.span.column)
       }
     }
@@ -171,6 +196,9 @@ export function formatSarif(
                 ...(meta?.shortDescription
                   ? { shortDescription: { text: meta.shortDescription } }
                   : {}),
+                ...(meta?.fullDescription
+                  ? { fullDescription: { text: meta.fullDescription } }
+                  : {}),
                 ...(meta?.defaultLevel
                   ? {
                       defaultConfiguration: {
@@ -178,7 +206,11 @@ export function formatSarif(
                       }
                     }
                   : {}),
-                ...(meta?.helpUri ? { helpUri: meta.helpUri } : {})
+                ...(meta?.helpUri ? { helpUri: meta.helpUri } : {}),
+                ...(meta?.helpText ? { help: { text: meta.helpText } } : {}),
+                ...(meta?.tags && meta.tags.length > 0
+                  ? { properties: { tags: meta.tags } }
+                  : {})
               }
             })
           }
