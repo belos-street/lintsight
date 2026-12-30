@@ -37,7 +37,7 @@
   - `helpUri` 已有；确认 `help.text` 可选；
   - `defaultConfiguration.level` 已有；`properties.tags`（cwe 标签，来自规则 tags）可选；
   - `driver.rules[].id` 与 `results[].ruleIndex/ruleId` 一致性已有测试。
-- [ ] `partialFingerprints` 与 O4 联动：保留 `lintsightFingerprintV1` 兼容键，同时写 v2 键（具体键名由 O4 评审定，如 `lintsightFingerprintV2`）；更新 SARIF 测试。
+- [x] `partialFingerprints` 与 O4 联动：保留 `lintsightFingerprintV1` 兼容键，同时写 `lintsightFingerprintV2`（O4 已定稿并在 SARIF 测试锁定，见 [fingerprint-v2-v0.1.md](../design/fingerprint-v2-v0.1.md)）；O3 剩余官方 schema 校验。
 - [ ] `codeFlows`/`relatedLocations` 校验：跨文件 `PathEvent.file`（O1c）时 `artifactLocation.uri` 使用事件自己的文件；当前同文件保持原样。
 
 ### 2.3 真实平台上传实测（外部依赖，⏳ 需仓库/凭证）

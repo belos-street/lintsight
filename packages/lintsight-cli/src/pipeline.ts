@@ -12,12 +12,16 @@ import pkg from '../package.json'
 import { runOxlint } from './oxlint-bridge'
 import {
   CONTRACT_VERSION,
+  createLineIndex,
   normalizeDiagnostics,
   normalizeFilePath,
   sortDiagnostics,
   suppressSuperseded,
-  toLintsightDiagnostic,
-  type LintsightDiagnostic
+  toLintsightDiagnostics,
+  type LineIndex,
+  type LintsightDiagnostic,
+  type NormalizedDiagnostic,
+  type PathEvent
 } from '@lintsight/diagnostic'
 import {
   ensureGitignore,
@@ -306,6 +310,25 @@ async function runPipelineInner(
     }))
   ]
 
+  // O4 指纹 v2：按文件按需读取源码一次建 LineIndex（避免每条诊断重复 IO）；
+  // 读取失败 fail-open 为空索引（指纹仍确定性可算）。
+  const contentAbsByStoreRel = new Map(
+    units.map((u) => [u.storeRel, u.contentAbs])
+  )
+  const lineIndexCache = new Map<string, Promise<LineIndex>>()
+  const lineIndexFor = (storeRel: string): Promise<LineIndex> => {
+    const cached = lineIndexCache.get(storeRel)
+    if (cached) return cached
+    const abs =
+      contentAbsByStoreRel.get(storeRel) ?? path.resolve(cwd, storeRel)
+    const p = Bun.file(abs)
+      .text()
+      .then((text) => createLineIndex(text))
+      .catch(() => createLineIndex(''))
+    lineIndexCache.set(storeRel, p)
+    return p
+  }
+
   // FR-304：tsconfig paths 归一化表（引擎别名兜底；fail-open）。引擎每轮全量重算，
   // 故在缓存初始化前解析一次即可（type-aware 环境指纹也复用同一批 tsconfig 发现）。
   const tsPaths = await resolveTsPaths(cwd, inputs)
@@ -439,14 +462,26 @@ async function runPipelineInner(
         }
       }
 
-      // 回映射（scanRel → storeRel）→ 统一模型 → 按文件分组（= 缓存条目粒度）
+      // 回映射（scanRel → storeRel）→ 按文件分组 → 读行索引生成 v1+v2 指纹
+      // （缓存条目保存完整诊断含双指纹；contract@3 自动击穿旧 v2 缓存）
+      const rawByStoreRel = new Map<string, NormalizedDiagnostic[]>()
       for (const d of normalizeDiagnostics(result.output, cwd)) {
         const storeRel = unitByScanRel.get(d.file)?.storeRel ?? d.file
-        const diag = toLintsightDiagnostic({ ...d, file: storeRel })
-        const group = results.get(storeRel)
-        if (group) group.push(diag)
-        else results.set(storeRel, [diag])
+        const list = rawByStoreRel.get(storeRel) ?? []
+        list.push({ ...d, file: storeRel })
+        rawByStoreRel.set(storeRel, list)
       }
+      await Promise.all(
+        misses.map(async (m) => {
+          const raws = rawByStoreRel.get(m.storeRel)
+          if (!raws || raws.length === 0) return
+          const lineIndex = await lineIndexFor(m.storeRel)
+          results.set(
+            m.storeRel,
+            toLintsightDiagnostics(raws, (d) => lineIndex.lineText(d.span.line))
+          )
+        })
+      )
 
       // 缓存回写（R1）：只写 oxlint/M1 诊断（含无诊断的干净文件 → 空数组），
       // 引擎诊断不进缓存；--fix / 无缓存模式 key 为空自然跳过
@@ -479,21 +514,37 @@ async function runPipelineInner(
     // 合并 M1（缓存命中 + 本次扫描）与引擎诊断 → 双报消解（M2 §4.4）
     // → 确定性排序（M1-DR4）
     const merged = [...results.values()].flat()
-    if (engineResult.diagnostics) {
+    if (engineResult.diagnostics && engineResult.diagnostics.length > 0) {
+      const engineRaw: (NormalizedDiagnostic & { pathEvents?: PathEvent[] })[] =
+        []
       for (const ed of engineResult.diagnostics) {
         const storeRel = unitByScanRel.get(ed.file)?.storeRel ?? ed.file
-        merged.push(
-          toLintsightDiagnostic({
-            ruleId: ed.ruleId,
-            severity: ed.severity,
-            message: ed.message,
-            file: storeRel,
-            span: ed.span,
-            // 契约 v2：taint 证据链透传（SARIF codeFlows/relatedLocations 消费）
-            pathEvents: ed.pathEvents
-          })
-        )
+        engineRaw.push({
+          ruleId: ed.ruleId,
+          severity: ed.severity,
+          message: ed.message,
+          file: storeRel,
+          span: ed.span,
+          // 契约 v2：taint 证据链透传（SARIF codeFlows/relatedLocations 消费）
+          pathEvents: ed.pathEvents
+        })
       }
+      const engineLineIndexes = new Map<string, LineIndex>()
+      const engineFiles = [...new Set(engineRaw.map((d) => d.file))]
+      const engineIndexEntries = await Promise.all(
+        engineFiles.map(
+          async (file) => [file, await lineIndexFor(file)] as const
+        )
+      )
+      for (const [file, index] of engineIndexEntries) {
+        engineLineIndexes.set(file, index)
+      }
+      merged.push(
+        ...toLintsightDiagnostics(
+          engineRaw,
+          (d) => engineLineIndexes.get(d.file)?.lineText(d.span.line) ?? ''
+        )
+      )
     }
     const diagnostics = sortDiagnostics(suppressSuperseded(merged))
 

@@ -1,12 +1,16 @@
 /**
  * @lintsight/diagnostic —— 统一诊断模型、oxlint JSON 归一化、指纹、规则注册表（design-m1 §4.4/§4.6）。
- * contractVersion="2"（M3）：字段变更必须递增并以快照测试锁定。
+ * contractVersion="3"（O4）：字段变更必须递增并以快照测试锁定。
  * v2 变更：诊断可携带 pathEvents（引擎证据链 → SARIF codeFlows/relatedLocations）。
+ * v3 变更（O4 指纹 v2）：新增 `fingerprintV2`（上下文稳定指纹）+ `fingerprintVersion`，
+ *   保留 `fingerprint` = v1（sha256(ruleId+file+span+message)）至少一个版本兼容。
  */
 
 import { getRegistryEntry } from './registry'
 
-export const CONTRACT_VERSION = '2'
+export const CONTRACT_VERSION = '3'
+/** 稳定指纹口径版本（诊断字段 `fingerprintVersion`） */
+export const FINGERPRINT_VERSION = '2' as const
 
 // —— oxlint 原始 JSON 形状（`-f json`，oxlint 1.83.0 实测，见 docs/spikes/vertical-slice-m1.md） ——
 
@@ -75,7 +79,12 @@ export interface LintsightDiagnostic {
   message: string
   file: string
   span: OxlintSpan
+  /** v1 位置/文案指纹（兼容保留：sha256(ruleId+file+span+message)） */
   fingerprint: string
+  /** v2 上下文稳定指纹（对行号漂移/无关改动/message 文案稳定） */
+  fingerprintV2: string
+  /** 指纹口径版本（当前 "2"） */
+  fingerprintVersion: typeof FINGERPRINT_VERSION
   owner: Owner
   /** 引擎数据流证据链（taint path）；JS 语法级诊断无此字段 */
   pathEvents?: PathEvent[]
@@ -167,6 +176,105 @@ export function deriveOwner(ruleId: string): Owner {
   return 'oxlint-native'
 }
 
+// —— 指纹 v2（O4：上下文稳定指纹，候选 A） ——
+
+function sha256Hex(text: string): string {
+  return new Bun.CryptoHasher('sha256').update(text).digest('hex')
+}
+
+export interface LineIndex {
+  /** 1-based 行数 */
+  readonly lineCount: number
+  /** 1-based 取原始行文本（去尾随 \r；越界返回空串） */
+  lineText(line: number): string
+}
+
+export function createLineIndex(source: string): LineIndex {
+  const lines = source.split('\n')
+  return {
+    lineCount: lines.length,
+    lineText(line: number): string {
+      if (!Number.isInteger(line) || line < 1 || line > lines.length) return ''
+      return lines[line - 1].replace(/\r$/, '')
+    }
+  }
+}
+
+/** 行文本归一化：去首尾空白 + 折叠内部空白（对缩进/尾随空白稳定） */
+export function normalizeLineText(lineText: string): string {
+  return lineText.replace(/\s+/g, ' ').trim()
+}
+
+export interface FingerprintV2Context {
+  /** 诊断所在源码行文本（原始；内部会归一化；不可得时显式传 ''） */
+  lineText: string
+  /** 同 (ruleId, file, lineSnippetHash) 组内 occurrence 序号（1-based，缺省 1） */
+  occurrence?: number
+}
+
+function compareCodePoint(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+/**
+ * O4 指纹 v2：`sha256(ruleId \0 file \0 ruleSig \0 lineSnippetHash \0 occurrence)`。
+ * - 不含 offset/line/message：对上方插行与 message 文案/变量名变化稳定；
+ * - oxlint JSON 无 messageId → `ruleSig = ruleId`（当前 ruleId 重复出现一次是有意
+ *   保留 ruleSig 扩展位，未来接 messageId 时替换；多 message 变体由行文本+occ 区分）；
+ * - file 归一化反斜杠为 `/`；lineSnippetHash = sha256(normalizeLineText(lineText))。
+ */
+export function computeFingerprintV2(
+  d: Pick<NormalizedDiagnostic, 'ruleId' | 'file'>,
+  ctx: FingerprintV2Context
+): string {
+  const file = d.file.replace(/\\/g, '/')
+  const ruleSig = d.ruleId
+  const snippetHash = sha256Hex(normalizeLineText(ctx.lineText))
+  const occurrence = Math.max(1, Math.trunc(ctx.occurrence ?? 1))
+  return sha256Hex(
+    `${d.ruleId}\u0000${file}\u0000${ruleSig}\u0000${snippetHash}\u0000${occurrence}`
+  )
+}
+
+/**
+ * 批量生成统一诊断：按 (ruleId, file, 行文本 hash) 分组分配确定性 occurrence，
+ * 组内按 (line, column, offset, message) 排序（行号漂移/无关编辑不改变相对序）。
+ * 保留输入顺序返回。
+ */
+export function toLintsightDiagnostics(
+  diagnostics: (NormalizedDiagnostic & { pathEvents?: PathEvent[] })[],
+  lineTextOf: (d: NormalizedDiagnostic) => string
+): LintsightDiagnostic[] {
+  const snippets = diagnostics.map((d) => normalizeLineText(lineTextOf(d)))
+  const groups = new Map<string, number[]>()
+  diagnostics.forEach((d, idx) => {
+    const key = `${d.ruleId}\u0000${d.file.replace(/\\/g, '/')}\u0000${sha256Hex(snippets[idx])}`
+    const list = groups.get(key) ?? []
+    list.push(idx)
+    groups.set(key, list)
+  })
+  const occurrences = new Array<number>(diagnostics.length).fill(1)
+  for (const indices of groups.values()) {
+    indices.sort(
+      (a, b) =>
+        diagnostics[a].span.line - diagnostics[b].span.line ||
+        diagnostics[a].span.column - diagnostics[b].span.column ||
+        diagnostics[a].span.offset - diagnostics[b].span.offset ||
+        compareCodePoint(diagnostics[a].message, diagnostics[b].message) ||
+        a - b
+    )
+    indices.forEach((idx, i) => {
+      occurrences[idx] = i + 1
+    })
+  }
+  return diagnostics.map((d, idx) =>
+    toLintsightDiagnostic(d, {
+      lineText: snippets[idx],
+      occurrence: occurrences[idx]
+    })
+  )
+}
+
 // —— 双报消解（M2 T2.5，design-m2 §4.4 归属矩阵） ——
 
 /**
@@ -200,8 +308,13 @@ export function suppressSuperseded<T extends LintsightDiagnostic>(
   })
 }
 
+/**
+ * 单诊断统一模型（O4 起 `v2` 上下文必填：生产路径统一走 `toLintsightDiagnostics`
+ * 按文件 LineIndex + occurrence 分组生成，避免静默退化空行上下文）。
+ */
 export function toLintsightDiagnostic(
-  d: NormalizedDiagnostic & { pathEvents?: PathEvent[] }
+  d: NormalizedDiagnostic & { pathEvents?: PathEvent[] },
+  v2: FingerprintV2Context
 ): LintsightDiagnostic {
   return {
     contractVersion: CONTRACT_VERSION,
@@ -211,6 +324,8 @@ export function toLintsightDiagnostic(
     file: d.file,
     span: d.span,
     fingerprint: computeFingerprint(d),
+    fingerprintV2: computeFingerprintV2(d, v2),
+    fingerprintVersion: FINGERPRINT_VERSION,
     owner: deriveOwner(d.ruleId),
     // 空数组等同无证据链：省略字段保持 JSON 报告面干净（SARIF 侧同口径）
     ...(d.pathEvents?.length ? { pathEvents: d.pathEvents } : {})
@@ -224,8 +339,8 @@ export function sortDiagnostics<T extends LintsightDiagnostic>(
 ): T[] {
   return diagnostics.sort(
     (a, b) =>
-      a.file.localeCompare(b.file) ||
+      compareCodePoint(a.file, b.file) ||
       a.span.offset - b.span.offset ||
-      a.ruleId.localeCompare(b.ruleId)
+      compareCodePoint(a.ruleId, b.ruleId)
   )
 }

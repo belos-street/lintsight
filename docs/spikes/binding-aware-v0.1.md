@@ -278,7 +278,7 @@ pub struct TaintTables {
 ### 4.5 确定性、协议与 fail-open
 
 - 绑定索引用 `BTreeMap<SymbolId.index, …>` 与源码序迭代，无 `HashMap` 迭代泄漏到输出；同一文件多次扫描结果字节级一致；
-- 协议不变：不新增/改字段、不升 `CONTRACT_VERSION`、golden `report-v2.json` 预期零 diff；`pathEvents` 结构不变；
+- 协议不变：不新增/改字段、不升 `CONTRACT_VERSION`（当时 v2；O4 已后续升 v3）、golden 当时 `report-v2.json` 零 diff；`pathEvents` 结构不变；
 - 无新 crate 依赖，oxc 仍 `=0.150.0`；构建绑定索引时对畸形 AST/缺失 `symbol_id` 用安全 `Option` 跳过，不 panic；解析失败沿用现有 fail-open（引擎侧文件跳过/退出 2 → Bun 降级纯 M1）；
 - 性能：每文件只构建一次索引（对比现状每个 taint 规则扫一遍 AST + `collect_imports`），不引入二次全量节点扫描；回调重放热点优化留 O1b；O1a 后加跑 bench。
 

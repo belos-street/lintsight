@@ -7,12 +7,12 @@ import { describe, expect, test } from 'bun:test'
 import { formatSarif, type SarifRuleMeta } from '../src/sarif'
 
 const report = {
-  contractVersion: '2',
+  contractVersion: '3',
   files: 2,
   summary: { error: 1, warning: 1, info: 1 },
   diagnostics: [
     {
-      contractVersion: '2',
+      contractVersion: '3',
       ruleId: 'lintsight-engine/no-path-traversal',
       severity: 'error',
       message:
@@ -20,6 +20,8 @@ const report = {
       file: 'src/lib/db.ts',
       span: { offset: 4791, length: 34, line: 159, column: 33 },
       fingerprint: 'f'.repeat(64),
+      fingerprintV2: '1'.repeat(64),
+      fingerprintVersion: '2' as const,
       owner: 'lintsight-engine' as const,
       pathEvents: [
         {
@@ -39,23 +41,27 @@ const report = {
       ]
     },
     {
-      contractVersion: '2',
+      contractVersion: '3',
       ruleId: 'lintsight/no-sync-io-in-async',
       severity: 'warning',
       message: 'sync io in async',
       file: 'src/a.ts',
       span: { offset: 10, length: 5, line: 3, column: 3 },
       fingerprint: 'e'.repeat(64),
+      fingerprintV2: '2'.repeat(64),
+      fingerprintVersion: '2' as const,
       owner: 'lintsight-js' as const
     },
     {
-      contractVersion: '2',
+      contractVersion: '3',
       ruleId: 'typescript/tsconfig-error',
       severity: 'info',
       message: "Option 'baseUrl' is deprecated.",
       file: 'src/a.ts',
       span: { offset: 0, length: 4, line: 1, column: 1 },
       fingerprint: 'd'.repeat(64),
+      fingerprintV2: '3'.repeat(64),
+      fingerprintVersion: '2' as const,
       owner: 'oxlint-native' as const
     }
   ]
@@ -101,14 +107,16 @@ describe('formatSarif（SARIF 2.1.0）', () => {
     expect(sarif.runs[0].tool.driver.semanticVersion).toBeUndefined()
   })
 
-  test('M3：partialFingerprints.lintsightFingerprintV1 ← 诊断指纹', () => {
+  test('M3+O4：partialFingerprints 同时输出 V1 兼容键与 V2 稳定键', () => {
     const results = sarif.runs[0].results
     expect(results[0].partialFingerprints).toEqual({
-      lintsightFingerprintV1: 'f'.repeat(64)
+      lintsightFingerprintV1: 'f'.repeat(64),
+      lintsightFingerprintV2: '1'.repeat(64)
     })
-    expect(results[1].partialFingerprints.lintsightFingerprintV1).toBe(
-      'e'.repeat(64)
-    )
+    expect(results[1].partialFingerprints).toEqual({
+      lintsightFingerprintV1: 'e'.repeat(64),
+      lintsightFingerprintV2: '2'.repeat(64)
+    })
   })
 
   test('M3：region 0 值兜底夹取 ≥1（schema minimum: 1）', () => {

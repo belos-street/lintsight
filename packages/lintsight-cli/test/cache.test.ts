@@ -70,13 +70,15 @@ describe('cache: 键敏感性与条目读写', () => {
       const key = createCacheKey(ctx, 'hash-x')
       const diagnostics = [
         {
-          contractVersion: '1',
+          contractVersion: '3',
           ruleId: 'lintsight/no-empty-catch',
           severity: 'error' as const,
           message: 'm',
           file: 'a.ts',
           span: { offset: 0, length: 1, line: 1, column: 1 },
           fingerprint: 'f'.repeat(64),
+          fingerprintV2: 'e'.repeat(64),
+          fingerprintVersion: '2' as const,
           owner: 'lintsight-js' as const
         }
       ]

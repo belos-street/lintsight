@@ -3,6 +3,7 @@
 > 优先级：P0（O2 baseline 与平台契约前置） · 预估：3~5 人日 · 依赖：无
 > 现状：`packages/lintsight-diagnostic/src/index.ts::computeFingerprint` 为
 > `sha256(ruleId \0 file \0 offset:length:line:column \0 message)`；包含绝对 offset/line/message 文案。
+> 状态：✅ **已实现（2026-12-30）** — 决议设计见 [docs/design/fingerprint-v2-v0.1.md](../design/fingerprint-v2-v0.1.md)；契约 v3 + golden `report-v3.json` + SARIF 双键；O3 官方 SARIF schema 校验为下一项。
 
 ## 1. 问题
 
@@ -36,17 +37,17 @@
 
 ## 4. 工作分解
 
-- [ ] **度量脚本/测试先行**：在 `scripts/`（或测试内）构造模拟编辑场景（在 fixtures 某诊断上方插 N 行、改无关文件、改同行空白、同文件同规则重复命中），量化 v1 vs 候选 v2 命中率；把结果写入设计文档。
-- [ ] **实现 v2**：`packages/lintsight-diagnostic/src/index.ts`
-  - `computeFingerprint(d)` 保持导出兼容（v1）；新增 `computeFingerprintV2(d, ctx)`（ctx 含 snippet/line text 来源；诊断模型需携带或由 pipeline 注入 context——设计需决定：在归一化阶段读源文件生成 `contextHash` 放入内部字段，还是由 `toLintsightDiagnostic` 接收 context 参数；推荐 pipeline 层按文件读取一次源码建 LineIndex 后传入，避免每条诊断重复 IO）。
-  - `LintsightDiagnostic` 增加 `fingerprintVersion`? 或固定契约新字段 `stableFingerprint`。推荐：新增 `fingerprintV2`（名称评审定），保留 `fingerprint` = v1 一版兼容；`CONTRACT_VERSION` 升 `3`；golden `report-v3.json`。
+- [x] **度量脚本/测试先行**：在 `scripts/`（或测试内）构造模拟编辑场景（在 fixtures 某诊断上方插 N 行、改无关文件、改同行空白、同文件同规则重复命中），量化 v1 vs 候选 v2 命中率；把结果写入设计文档——`scripts/fingerprint-stability.ts` + `docs/design/fingerprint-v2-v0.1.md` §4（fixtures 111/111 与全语料 3453/3453，v2 100% vs v1 0%）。
+- [x] **实现 v2**：`packages/lintsight-diagnostic/src/index.ts`
+  - `computeFingerprint(d)` 保持导出兼容（v1）；新增 `computeFingerprintV2(d, ctx)`（ctx 含 `lineText`/`occurrence`；由 pipeline 层按文件读取源码一次建 `LineIndex` 后经 `toLintsightDiagnostics` 批量注入，避免每条诊断重复 IO）。
+  - `LintsightDiagnostic` 新增 `fingerprintV2` + `fingerprintVersion: '2'`，保留 `fingerprint` = v1 一版兼容；`CONTRACT_VERSION` 升 `3`；golden `report-v3.json`（旧 `report-v2.json` 移除）。
   - SARIF：`partialFingerprints` 同时输出 `lintsightFingerprintV1` 与 `lintsightFingerprintV2`（平台侧按新键去重）；测试锁定。
-  - baseline（O2）与 future suppression 只使用 v2。
-- [ ] **缓存/兼容**：缓存条目里保存的是完整诊断（含双指纹），缓存键已有 `contract@` 盐；升契约版本自动击穿旧缓存。提供一次性 baseline 迁移说明（v1→v2 按位置/规则人工重建或脚本匹配）。
-- [ ] **测试**：
-  - 插行稳定性：fixture 诊断上方插 5 行 → v2 相同、v1 不同；
+  - baseline（O2）与 future suppression 只使用 v2（现有 corpus 回归摘要保持 v1 兼容字段，不触发全量漂移）。
+- [x] **缓存/兼容**：缓存条目保存完整诊断（含双指纹），`ENTRY_VERSION=3` + 缓存键 `contract@3` 盐自动击穿旧缓存。设计文档 §3.3 提供一次性 baseline 迁移说明（v1→v2 按位置/规则匹配或重建）。
+- [x] **测试**：
+  - 插行稳定性：fixture 诊断上方插 5 行 → v2 相同、v1 不同（单测 + pipeline 端到端）；
   - 无关文件修改：v2 相同；
-  - 同行多命中：两个不同位置/文本 v2 不同；
+  - 同行多命中：两个不同位置/文本 v2 不同（同组 occurrence）；
   - 同文件同规则重复（如 LCS 同类）occ 序号稳定；
   - `golden` 报告更新 + SARIF `partialFingerprints` 双键断言；
   - 诊断模型契约测试（contractVersion=3）。

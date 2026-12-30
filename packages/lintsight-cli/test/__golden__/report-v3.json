@@ -1,5 +1,5 @@
 {
-  "contractVersion": "2",
+  "contractVersion": "3",
   "files": 144,
   "summary": {
     "error": 73,
@@ -8,7 +8,7 @@
   },
   "diagnostics": [
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-array-map-side-effect",
       "severity": "warning",
       "message": "Return value of .map() is discarded: use forEach for side effects, or consume the mapped result. (no-array-map-side-effect)",
@@ -20,10 +20,12 @@
         "column": 3
       },
       "fingerprint": "3f0e18a6e3b8d5e689f1aa3f65e02f9d53861739e8df309d059b12fa754ca844",
+      "fingerprintV2": "9ca7eb2a958106aeca636af2861636961134bc59a9ba5bd627980ea5244e07f0",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-array-map-side-effect",
       "severity": "warning",
       "message": "Return value of .map() is discarded: use forEach for side effects, or consume the mapped result. (no-array-map-side-effect)",
@@ -35,10 +37,12 @@
         "column": 3
       },
       "fingerprint": "f383f52416f30ffd3339bddc43279a645e47e268ce9bed57896231d0e3d7b8f2",
+      "fingerprintV2": "39b80d858c0af21b032f05ff5f5abf59f232637ca6927472ba646a34e3747985",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-array-map-side-effect",
       "severity": "warning",
       "message": "Return value of .map() is discarded: use forEach for side effects, or consume the mapped result. (no-array-map-side-effect)",
@@ -50,10 +54,12 @@
         "column": 3
       },
       "fingerprint": "78acf27e333571ef6efc946bc25f1c2eb04915132570d8cf4d153230a4536e51",
+      "fingerprintV2": "2a6838725199bdca34f51a319e7d1b495afe69d00dfb2505bfabf37dc37e8a4a",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-async-array-method",
       "severity": "error",
       "message": "Array.prototype.forEach does not await async callbacks: the returned Promise is ignored. Use for...of with await, or Promise.all. (no-async-array-method)",
@@ -65,10 +71,12 @@
         "column": 3
       },
       "fingerprint": "c14ae7005f2c4a2c62409b039a88d1861f3b089841ba7fe9fe15a382c4eeb5ee",
+      "fingerprintV2": "2067231ea4866c057949092639b7da03a587b22265cd422c293dd6f94afcf5e8",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-async-array-method",
       "severity": "error",
       "message": "Array.prototype.map does not await async callbacks: the returned Promise is ignored. Use for...of with await, or Promise.all. (no-async-array-method)",
@@ -80,10 +88,12 @@
         "column": 10
       },
       "fingerprint": "909c73c140c9bed184e0556a32edfca0d9e640481756a96ed7f3267ad8225a19",
+      "fingerprintV2": "626cbff4f5a45354685d9a843593bc2407f1b497d4ab92bca46d10853e10ec2d",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-async-array-method",
       "severity": "error",
       "message": "Array.prototype.reduce does not await async callbacks: the returned Promise is ignored. Use for...of with await, or Promise.all. (no-async-array-method)",
@@ -95,10 +105,12 @@
         "column": 10
       },
       "fingerprint": "5bf76dabe39dd9057cc5a09ead02fe6f0dd3f026e22a2a7e852651c34991ffae",
+      "fingerprintV2": "b753f6117bc4d4422f85c9d61bcb52ca4bdde1919cc0a7f65d9df00f507a4bc0",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Class 'Client' is declared but never used.",
@@ -110,10 +122,12 @@
         "column": 7
       },
       "fingerprint": "d5cdfb10c8a6dad34234b2eea07037cc14e3a212f534f1e01dfd82abcd44cfc3",
+      "fingerprintV2": "ff1574248a727a791cfa73eef6ea4ca17441d8ee84f80e2d5752e6b4a9c2a47d",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-async-constructor-call",
       "severity": "warning",
       "message": "Async method \"connect\" is called in constructor without await: async initialization is not complete. Use void to make it explicit, or move it out. (no-async-constructor-call)",
@@ -125,10 +139,12 @@
         "column": 5
       },
       "fingerprint": "0d4e582233d7e82888ad2895ff20573e7e13c47fcc823071c77df213d2f47c21",
+      "fingerprintV2": "01cdff3df249f31c100f8427a24153dc411a64a2c5ce5cc5da237ae61d9041d2",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-floating-promise",
       "severity": "error",
       "message": "Promise is created but its result is neither awaited, voided, nor returned; rejections become unhandled. (no-floating-promise)",
@@ -140,10 +156,12 @@
         "column": 5
       },
       "fingerprint": "517181dd7fdabb5133d4ffdb979ffafdd18a986e3ecdd8d745d818ce55fdd477",
+      "fingerprintV2": "c9b549e2a9527fb66bf40eb4a9c8abd5fbe1001a9682e7aed52a19db83d5cd3c",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Class 'Pool' is declared but never used.",
@@ -155,10 +173,12 @@
         "column": 7
       },
       "fingerprint": "c1cf90ffc402cbf4af6e4c64c6c906c039d297ef12284b1232e79033e4598f24",
+      "fingerprintV2": "921c44b94a7a60ddd314c792b9f767e1aa79c259fabe05566124625cbddd8718",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-async-constructor-call",
       "severity": "warning",
       "message": "Async method \"open\" is called in constructor without await: async initialization is not complete. Use void to make it explicit, or move it out. (no-async-constructor-call)",
@@ -170,10 +190,12 @@
         "column": 5
       },
       "fingerprint": "172bc67561be04f0b16a9f1f412ea398b56959ce407b07533e65bd1316873cda",
+      "fingerprintV2": "5df602507ee310ad124fff6b2ea2e4fd3e09c6a7ba34b527f19b9e65c97b720a",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-floating-promise",
       "severity": "error",
       "message": "Promise is created but its result is neither awaited, voided, nor returned; rejections become unhandled. (no-floating-promise)",
@@ -185,10 +207,12 @@
         "column": 5
       },
       "fingerprint": "2efb83f83c72462d9720fda56d97429f2294becbb8c9e816d734504ee05b25b3",
+      "fingerprintV2": "4fec501634747348d99765bf372512f09c6e2e33da0383894d9f96d47578e1bd",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Class 'Cache' is declared but never used.",
@@ -200,10 +224,12 @@
         "column": 7
       },
       "fingerprint": "39ce3bb1d76fb6a909f73ebb709c58d8b842cbb0fcf775517d5f56bd911070c4",
+      "fingerprintV2": "b14cf803ce562783aef44799342ecebef22c1ab318861c9071d169c13bde3e21",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-async-constructor-call",
       "severity": "warning",
       "message": "Async method \"load\" is called in constructor without await: async initialization is not complete. Use void to make it explicit, or move it out. (no-async-constructor-call)",
@@ -215,10 +241,12 @@
         "column": 5
       },
       "fingerprint": "03a8875582bbb49e28ae160476bef397c2b1a443630c582500128f16b4b260c8",
+      "fingerprintV2": "df7dea3fd948295876c99f5414669d8d7432a2029c4009451b59fcd11c6e9d67",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-floating-promise",
       "severity": "error",
       "message": "Promise is created but its result is neither awaited, voided, nor returned; rejections become unhandled. (no-floating-promise)",
@@ -230,10 +258,12 @@
         "column": 5
       },
       "fingerprint": "852bd814bc463fe351d239f0b9721a26d38616369605e4ec7ca48f48e2f3afb1",
+      "fingerprintV2": "51ee9f59232e9253aa01a577eeadf04f2d78b21aa70b4458aa140c8bb835629a",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Class 'Client2' is declared but never used.",
@@ -245,10 +275,12 @@
         "column": 7
       },
       "fingerprint": "8eed0feb78df804d24c7b2955e54b9daee3cde5a28081ad8dfaafd4e6cae046c",
+      "fingerprintV2": "5566fd751fcd793993c111cf76ff0520962a65c76f11add893c7c609425d6144",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Class 'Pool2' is declared but never used.",
@@ -260,10 +292,12 @@
         "column": 7
       },
       "fingerprint": "34f595289db1f93e6dc59aaaa72c6348e84622c35f998bdf2cdb714a54032b18",
+      "fingerprintV2": "d8585ec39240abae150bdf17d43698e8ab4eb2526364de58882b14428ae47928",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-child-process-nonliteral",
       "severity": "error",
       "message": "child_process command is not a string literal: user-controlled input can enable command injection. (no-child-process-nonliteral)",
@@ -275,10 +309,12 @@
         "column": 10
       },
       "fingerprint": "3fc1c336f594915d40a6c8b7b3df66ec35fc010274e6f93ea43aec73507f8f02",
+      "fingerprintV2": "5b9d5ff2689a63acdef99e61377865def7d920e6a19ec557917a02d762ac0e16",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-child-process-nonliteral",
       "severity": "error",
       "message": "child_process command is not a string literal: user-controlled input can enable command injection. (no-child-process-nonliteral)",
@@ -290,10 +326,12 @@
         "column": 10
       },
       "fingerprint": "d76749cd225ff2975db630368e01bb67aff9e094ccf308eca64b2b5f75b67bb4",
+      "fingerprintV2": "1d4b5872c37f0b137d97fc600273546409e60c123a9ef5122fc00117caaf9ce0",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-child-process-nonliteral",
       "severity": "error",
       "message": "child_process command is not a string literal: user-controlled input can enable command injection. (no-child-process-nonliteral)",
@@ -305,10 +343,12 @@
         "column": 10
       },
       "fingerprint": "50e29cd716715a8e8d20fcfa46526600ae99d6705de6ebe11037417202755fad",
+      "fingerprintV2": "3127389dd2f5ae285d54c128c9402f86c350032656539175c350caeac2270240",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-closure-loop-var",
       "severity": "error",
       "message": "Variable declared with \"var\" inside a loop is captured by a closure: all closures share one binding. Use \"let\" instead. (no-closure-loop-var)",
@@ -320,10 +360,12 @@
         "column": 3
       },
       "fingerprint": "a9a23a750d7577a593f37277ea86adf2b25badd36f50e711446d8cfd768ff5dc",
+      "fingerprintV2": "2ea51a68e8bb3a49d456783260416e37a7db8b0908e7e237ef9cb85bbf568066",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-closure-loop-var",
       "severity": "error",
       "message": "Variable declared with \"var\" inside a loop is captured by a closure: all closures share one binding. Use \"let\" instead. (no-closure-loop-var)",
@@ -335,10 +377,12 @@
         "column": 3
       },
       "fingerprint": "0e9568729ea93c4b3b68978d3b71958d22781eebf1ec448e309eeec7687c7ccd",
+      "fingerprintV2": "20c01a547c90e94d91db6cd719751dadd89f268a48f3205b1749eceba39273a7",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-closure-loop-var",
       "severity": "error",
       "message": "Variable declared with \"var\" inside a loop is captured by a closure: all closures share one binding. Use \"let\" instead. (no-closure-loop-var)",
@@ -350,10 +394,12 @@
         "column": 3
       },
       "fingerprint": "41eb8061f6efa2d0d75f3fcf0b7d73a06ddec4adfc14385b7dc5fa6391221342",
+      "fingerprintV2": "b26f299b688b7ff59470fcab6c4399a2f4950b4379b03d6e6879c3bf5bcdd8c6",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-cors-wildcard",
       "severity": "warning",
       "message": "CORS policy allows any origin (\"*\" / reflect-all): restrict to an explicit origin allowlist. (no-cors-wildcard)",
@@ -365,10 +411,12 @@
         "column": 3
       },
       "fingerprint": "c34b7371ac892e7d35c05a704b93af94a2e684ea8baff26c1628341423ab0741",
+      "fingerprintV2": "f288cb138ab6aed082dbf7faae560892509dcdd9b7873347f9353b90611a6727",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-cors-wildcard",
       "severity": "warning",
       "message": "CORS policy allows any origin (\"*\" / reflect-all): restrict to an explicit origin allowlist. (no-cors-wildcard)",
@@ -380,10 +428,12 @@
         "column": 5
       },
       "fingerprint": "aef9871b669228ffd7cea0a91810c64e31d5484567472d8b8979c8a1f884af67",
+      "fingerprintV2": "ec608eeeecd80193897116fccf9cd8033a8748f851f98242832b6294419e531d",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-cors-wildcard",
       "severity": "warning",
       "message": "CORS policy allows any origin (\"*\" / reflect-all): restrict to an explicit origin allowlist. (no-cors-wildcard)",
@@ -395,10 +445,12 @@
         "column": 10
       },
       "fingerprint": "4d22bd2b82ad9841cd48b3185e608790a281ac37b78916cd3532e58dc42ca39a",
+      "fingerprintV2": "47992637bd99aaccf92fba9e2af80b76883d357ad30bc5a7baff9ac45a7520fb",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-empty-catch",
       "severity": "error",
       "message": "Unexpected empty catch block. Handle the error or rethrow it. (no-empty-catch)",
@@ -410,10 +462,12 @@
         "column": 5
       },
       "fingerprint": "2d7030d56dc6a3f665d3af1ab3125e5bc2e303a15d3a814af8cd7f31da9601df",
+      "fingerprintV2": "04973bdcea6582e688c72163ae4ea20c23434fb68b524ba742b258e48854f9b8",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-empty-catch",
       "severity": "error",
       "message": "Unexpected empty catch block. Handle the error or rethrow it. (no-empty-catch)",
@@ -425,10 +479,12 @@
         "column": 5
       },
       "fingerprint": "cd07eef57510bac0ece83f8a12d369aa5ac7c15fa63511f8879e889a0d1d0988",
+      "fingerprintV2": "7ef5a6237a2cd3d0dfaa8cdaa589cbaf5727d284dd0a1ce715e6b076569428a2",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-swallowed-promise-error",
       "severity": "error",
       "message": "Caught error \"e\" is neither referenced nor rethrown: the failure is silently swallowed. (no-swallowed-promise-error)",
@@ -440,10 +496,12 @@
         "column": 5
       },
       "fingerprint": "1d795cae523f979f09932777ae612ea575e0f67a0f883b979a038cba373b6181",
+      "fingerprintV2": "172526ac03c6dbc76ce26342b0116cc30fd409fe4e05699bdac1b9227745380d",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Catch parameter 'e' is caught but never used.",
@@ -455,10 +513,12 @@
         "column": 12
       },
       "fingerprint": "f770a4c31ac0ab0e9c0a0a092f3d2eb7aeef957354971026ceff66fd12a492d1",
+      "fingerprintV2": "be6d56101a9f7c9610199212352a738156677a1c49347eeef23a25c6d18893ab",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-empty-catch",
       "severity": "error",
       "message": "Unexpected empty catch block. Handle the error or rethrow it. (no-empty-catch)",
@@ -470,10 +530,12 @@
         "column": 7
       },
       "fingerprint": "b54370b54658f4345f479055968ce7401ee34c991d9dc8ae9817c02fc276c338",
+      "fingerprintV2": "af6a1880cf8111c4c26737c0a43be9e57cf413d3be786a2665897cced28fb370",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-empty-catch",
       "severity": "error",
       "message": "Unexpected empty catch block. Handle the error or rethrow it. (no-empty-catch)",
@@ -485,10 +547,12 @@
         "column": 5
       },
       "fingerprint": "7281e5e84c8613e5cabe11404fe26bafec0e961f7263ac6a2589bdd55292ba44",
+      "fingerprintV2": "71fd4b6054125ace1736ad03f45daf45c3b91a2721451adcba0c89aa0def01d5",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-swallowed-promise-error",
       "severity": "error",
       "message": "Caught error \"e\" is neither referenced nor rethrown: the failure is silently swallowed. (no-swallowed-promise-error)",
@@ -500,10 +564,12 @@
         "column": 5
       },
       "fingerprint": "25dbf016ef2ee7970abd576d7788cdb2d89326898eeac1df727e002fe5eaca5a",
+      "fingerprintV2": "aa89da34b67b97419c69d4bc1407a46b738dee4cf064f08f6b4e4149baf65e3b",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Catch parameter 'e' is caught but never used.",
@@ -515,10 +581,12 @@
         "column": 12
       },
       "fingerprint": "f4d902583ea4b64b652b834baf9cfa5605b543aefdaca5958d94bb88e5c5ba77",
+      "fingerprintV2": "6f83f3e0174b71b6dd1603b6d9fae6a813ae007022d62ce2c19b12cfcd36f347",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-empty-promise-catch",
       "severity": "warning",
       "message": ".catch() handler is empty: the rejection is silently swallowed. Handle the error or rethrow it. (no-empty-promise-catch)",
@@ -530,10 +598,12 @@
         "column": 10
       },
       "fingerprint": "eac37104a70cc1ac41e052b11242b5163f8209cba04a7a4618105be2d5f45680",
+      "fingerprintV2": "08f7314ff6d09cf8978538d5d25535a9a2827b09d93d749fc0fa907fab6e2a22",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-empty-promise-catch",
       "severity": "warning",
       "message": ".catch() handler is empty: the rejection is silently swallowed. Handle the error or rethrow it. (no-empty-promise-catch)",
@@ -545,10 +615,12 @@
         "column": 10
       },
       "fingerprint": "019caaa6e0e4e373931d268d688d087c4bcf98f6c84b93ae514cf290ed496d03",
+      "fingerprintV2": "64ec3e44768d771b86605f2adfea268de80b8241bbbc2f4d14cf5d70989542cb",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-empty-promise-catch",
       "severity": "warning",
       "message": ".catch() handler is empty: the rejection is silently swallowed. Handle the error or rethrow it. (no-empty-promise-catch)",
@@ -560,10 +632,12 @@
         "column": 10
       },
       "fingerprint": "01e9794a45bd785030296635786e2be40e84b0f73fe4a178ed7c3b24db9e26f0",
+      "fingerprintV2": "e74d6c92f59dde0b55d750d898ccf213e68c7a87d5ac0eee16af85c8b05c31e7",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-floating-promise",
       "severity": "error",
       "message": "Promise is created but its result is neither awaited, voided, nor returned; rejections become unhandled. (no-floating-promise)",
@@ -575,10 +649,12 @@
         "column": 3
       },
       "fingerprint": "166786cc4c37dbb7bf55ae151daa95c9a69bbe192611a4a1d25fe7dac910aa7c",
+      "fingerprintV2": "53aee6100da88fac9130e82456cda6d8b2d324a588d36eddf89b0e0947facadb",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-floating-promise",
       "severity": "error",
       "message": "Promise is created but its result is neither awaited, voided, nor returned; rejections become unhandled. (no-floating-promise)",
@@ -590,10 +666,12 @@
         "column": 3
       },
       "fingerprint": "4905c87376f7bd6af8c3d116a954b652ffda4e9c41453e7004d58c3e2bf80184",
+      "fingerprintV2": "0bbe66330d2bfeec5115d2c889a76a150c22f9b5c0a6e6c287f712e5c3669040",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-floating-promise",
       "severity": "error",
       "message": "Promise is created but its result is neither awaited, voided, nor returned; rejections become unhandled. (no-floating-promise)",
@@ -605,10 +683,12 @@
         "column": 3
       },
       "fingerprint": "792739733ada173fa89083ee70f357d44924dbdf4928f8fb0f199f77be40cbcb",
+      "fingerprintV2": "6ebffb067afdc8690e837d63fb49c8d55deb7b44e16044d578fcd41c563d5555",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-hardcoded-credentials",
       "severity": "error",
       "message": "Possible hardcoded credential for \"password\": move it to environment variables or a secret manager. (no-hardcoded-credentials)",
@@ -620,10 +700,12 @@
         "column": 3
       },
       "fingerprint": "1ad55efd51619bf5d0a9d4ecd31c1f1f71c34b85854797961c883ac1416ba011",
+      "fingerprintV2": "f1633cec28d76b025024b33bfaba1b94191498f10d740501b3afa40250b7d6be",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-hardcoded-credentials",
       "severity": "error",
       "message": "Possible hardcoded credential for \"apiKey\": move it to environment variables or a secret manager. (no-hardcoded-credentials)",
@@ -635,10 +717,12 @@
         "column": 14
       },
       "fingerprint": "ea34bfb49a703794c2b62b2ed0f71a5ad00f72e22606739cd37a8867ddc6df86",
+      "fingerprintV2": "2d571fd37d37578acda4d1349c1bc489ea6acbbc9a2de0b79c9291d9bc7ad334",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-hardcoded-credentials",
       "severity": "error",
       "message": "Possible hardcoded credential for \"password\": move it to environment variables or a secret manager. (no-hardcoded-credentials)",
@@ -650,10 +734,12 @@
         "column": 3
       },
       "fingerprint": "dfaeb1fd49f7428f3a0fb9ddef04248e1dda61a3d0aab7151719057577a97de7",
+      "fingerprintV2": "f45bbd6ed8ed912bef30c12965072457b4880da3eba590443d7c8209f1a95f0f",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-ignored-reduce-result",
       "severity": "error",
       "message": "Return value of .reduce() is discarded: the aggregation result is lost. (no-ignored-reduce-result)",
@@ -665,10 +751,12 @@
         "column": 3
       },
       "fingerprint": "b3ae7992dd319fbcbe16661d66bd657d4cd8dbf6a83303085510f99e20c7a458",
+      "fingerprintV2": "967d7e25692150cf50b3a6d0f62b7318ada2ed8a0f4b86c3a4a6271efca0840b",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-ignored-reduce-result",
       "severity": "error",
       "message": "Return value of .reduce() is discarded: the aggregation result is lost. (no-ignored-reduce-result)",
@@ -680,10 +768,12 @@
         "column": 3
       },
       "fingerprint": "40ae8efd9402922e0457177e7708b468f9b9f7abe1804f251a4a64f07d98a29f",
+      "fingerprintV2": "9c184e78bcf6caad1ccb30576c523b517466f531779fd175a939555694f5d5d0",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-ignored-reduce-result",
       "severity": "error",
       "message": "Return value of .reduce() is discarded: the aggregation result is lost. (no-ignored-reduce-result)",
@@ -695,10 +785,12 @@
         "column": 3
       },
       "fingerprint": "058d7fa78c58200a508338a13ed0b0f9f24d33dba6cb64907b8ba6dc43fa9938",
+      "fingerprintV2": "66b6b68161d581b483272312b02a6c9658e7c545fd3135dc81dc4bc0edafcddf",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-innerhtml-assignment",
       "severity": "error",
       "message": "Assigning non-literal content to \"innerHTML\" enables XSS; sanitize the input or use textContent. (no-innerhtml-assignment)",
@@ -710,10 +802,12 @@
         "column": 3
       },
       "fingerprint": "82f00223c0b9a3776c6511b705258f9161ed6e8db441d5b2f0e4f176706c6b67",
+      "fingerprintV2": "390f653c02b0ce688e1e974244250fd27979e22c039d96a542de6d33c61f994e",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-innerhtml-assignment",
       "severity": "error",
       "message": "Assigning non-literal content to \"innerHTML\" enables XSS; sanitize the input or use textContent. (no-innerhtml-assignment)",
@@ -725,10 +819,12 @@
         "column": 3
       },
       "fingerprint": "3c202ba21af659f42923fed1dd164fe782ef528826bc3cac6e3f276bc76038ef",
+      "fingerprintV2": "11d56c065a1cf2d69117caf7e5454dc8c718b4d716c637728f49c73aa7d34317",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-innerhtml-assignment",
       "severity": "error",
       "message": "Assigning non-literal content to \"document.write\" enables XSS; sanitize the input or use textContent. (no-innerhtml-assignment)",
@@ -740,10 +836,12 @@
         "column": 3
       },
       "fingerprint": "c74d98c42526e57ec8946d53d19a4c5d6755cb3bbedb57f9d96195ac71d8f4af",
+      "fingerprintV2": "aa47baf5f8e9e5332df1dbeb994216a4a33fcdb06ecf450c7b9427a31f337ccb",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-insecure-cookie",
       "severity": "warning",
       "message": "Cookie is set without HttpOnly/Secure: it is readable by scripts and sent over plain HTTP. (no-insecure-cookie)",
@@ -755,10 +853,12 @@
         "column": 3
       },
       "fingerprint": "3191ab47f853a039af71390ef474dfda6bec3009457f4f9653f8f34ab499ccf5",
+      "fingerprintV2": "989dd095637fb5d44d7e90ed8a3d2b30f5b77431bd2b2e23abcb23f95a130063",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-insecure-cookie",
       "severity": "warning",
       "message": "Cookie is set without HttpOnly/Secure: it is readable by scripts and sent over plain HTTP. (no-insecure-cookie)",
@@ -770,10 +870,12 @@
         "column": 3
       },
       "fingerprint": "3f47e3a507539b3cc6a5ca90c416b88f3ba3f18c4617aebe5110c2d623265e75",
+      "fingerprintV2": "c9eed89e6943efda233aa74c1b8220db1deb8fcf8a597b5bcded17d9f6d2306e",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-insecure-cookie",
       "severity": "warning",
       "message": "Cookie is set without HttpOnly/Secure: it is readable by scripts and sent over plain HTTP. (no-insecure-cookie)",
@@ -785,10 +887,12 @@
         "column": 3
       },
       "fingerprint": "cc7275e01dc28e998f04aeea9310f9eab7b212171336882ee3e71fffd1580d83",
+      "fingerprintV2": "4be4c7cccb2d3ae7e99d08a569dd3b663df769717847e77d459573d3b4401cfd",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-json-structured-clone",
       "severity": "warning",
       "message": "JSON.parse(JSON.stringify(...)) silently drops Date, Map, Set, undefined and functions; use structuredClone(). (no-json-structured-clone)",
@@ -800,10 +904,12 @@
         "column": 10
       },
       "fingerprint": "630f3eb94d26b4a2443bc48b1d5c6c3bf29866735d6b64cfaf4c90c4bf6fae5f",
+      "fingerprintV2": "439105ac03653c52bf786513bcc385dc090da9cef90079b283c7d307825f1e71",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-json-structured-clone",
       "severity": "warning",
       "message": "JSON.parse(JSON.stringify(...)) silently drops Date, Map, Set, undefined and functions; use structuredClone(). (no-json-structured-clone)",
@@ -815,10 +921,12 @@
         "column": 47
       },
       "fingerprint": "2ef51dd6356bb6f113da30f5b567a5a1197cca35871fd168d0d1afc5db0ac187",
+      "fingerprintV2": "245e9185dd874a94d6eb686a4df03a41fb98baa2d6858a404c5aef81fde8d263",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-json-structured-clone",
       "severity": "warning",
       "message": "JSON.parse(JSON.stringify(...)) silently drops Date, Map, Set, undefined and functions; use structuredClone(). (no-json-structured-clone)",
@@ -830,10 +938,12 @@
         "column": 18
       },
       "fingerprint": "0776b897c78631de8ed64b5f7655e4f5c8b92e9aee129ba404460d0b117e3b2f",
+      "fingerprintV2": "c3133bbb656babb2a6675d8279eb2e9dfc19653d2fb0c6f84701c35cfbfa3ba5",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-math-random-secret",
       "severity": "error",
       "message": "\"token\" is seeded with Math.random(): it is not cryptographically secure. Use crypto.randomUUID()/getRandomValues. (no-math-random-secret)",
@@ -845,10 +955,12 @@
         "column": 9
       },
       "fingerprint": "12fc5c95fb4e6a301ba3b8336c49154e2900dd9638563d7ef8f6124ac8cb98f1",
+      "fingerprintV2": "e26b3aebc753dd507cdb4f19ff79cb81ac244e21b043d85d580170dae3f464be",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-math-random-secret",
       "severity": "error",
       "message": "\"otpSeed\" is seeded with Math.random(): it is not cryptographically secure. Use crypto.randomUUID()/getRandomValues. (no-math-random-secret)",
@@ -860,10 +972,12 @@
         "column": 9
       },
       "fingerprint": "501f3f3c7e2e55b88bf9f8d8f903f309ed069eee80841fd4b9534d015d470de7",
+      "fingerprintV2": "505f24746bf60242ef4722c97474420333760c9fb4cce7b332ca02dd318b0dce",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-math-random-secret",
       "severity": "error",
       "message": "\"nonce\" is seeded with Math.random(): it is not cryptographically secure. Use crypto.randomUUID()/getRandomValues. (no-math-random-secret)",
@@ -875,10 +989,12 @@
         "column": 3
       },
       "fingerprint": "29db75078de95d86a2ad20ae140ed009948173084cd27914b0e6649c536391a2",
+      "fingerprintV2": "5748bcc055d90dfead5b148772342c44941f313df647afe00d77108a846eb39f",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-non-literal-fs-filename",
       "severity": "warning",
       "message": "fs path argument is non-literal: validate/normalize against a base directory to prevent path traversal. (no-non-literal-fs-filename)",
@@ -890,10 +1006,12 @@
         "column": 3
       },
       "fingerprint": "0f1e64c40281040d8195dcac74ecd6b76db74422c5eddf6ba0c0adf4b804d45a",
+      "fingerprintV2": "ca7e84aa2ed65b110e89af22010f06780aa1a45b172162cfa80e620da7113c9b",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-non-literal-fs-filename",
       "severity": "warning",
       "message": "fs path argument is non-literal: validate/normalize against a base directory to prevent path traversal. (no-non-literal-fs-filename)",
@@ -905,10 +1023,12 @@
         "column": 10
       },
       "fingerprint": "5db305841a86b665a85b3ca554fe5814aa078fe382cc5449503a5ee5fc2df422",
+      "fingerprintV2": "d59ac02f9a63da0e22851697984424fceb1d21c5bc2af19a4a9fe55488e5c9eb",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-non-literal-fs-filename",
       "severity": "warning",
       "message": "fs path argument is non-literal: validate/normalize against a base directory to prevent path traversal. (no-non-literal-fs-filename)",
@@ -920,10 +1040,12 @@
         "column": 3
       },
       "fingerprint": "72bfb79b666e4bd73b4e9092326cfff2b561c1feae6046fd486418399ddcfdae",
+      "fingerprintV2": "53e3d1873a31fa994e46dbd874e0fb203926d3bc2f2fda5fae7dbc16cdf4f441",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Function 'loadFromUser' is declared but never used.",
@@ -935,10 +1057,12 @@
         "column": 10
       },
       "fingerprint": "b226b0b8b0d49ab821348e2f7566200cff7563d894d061f9bf19d176a2f14159",
+      "fingerprintV2": "13b0a93a51f9999abc4786ec65e4fed8b0540b85b806c7472d4d55daf2a6598d",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-non-literal-fs-filename",
       "severity": "warning",
       "message": "fs path argument is non-literal: validate/normalize against a base directory to prevent path traversal. (no-non-literal-fs-filename)",
@@ -950,10 +1074,12 @@
         "column": 10
       },
       "fingerprint": "80aa3231f0d6ee29e4b600971b39cc746b945f563845e7c997a4926615a42251",
+      "fingerprintV2": "961cd18e97ef5033a60708bcc610698503463b22795cc340bf607657a8b99c1d",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Function 'readMdFile' is declared but never used.",
@@ -965,10 +1091,12 @@
         "column": 10
       },
       "fingerprint": "f03072a3866b42b3dbcc8b7b0f4ec8552b6e54a3b2252908949ab82182ceb060",
+      "fingerprintV2": "9b769e699beface45b59d85b13aba0a3eb37915c5f226f9073b02308313a42ef",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Function 'listPosts' is declared but never used.",
@@ -980,10 +1108,12 @@
         "column": 10
       },
       "fingerprint": "042b639c69f8c8d40b647d5d35ff7decbdf3b3f6713e4495d1ef741c26d12606",
+      "fingerprintV2": "c35857b57d059b41893d601a3c9b8746094199d9d1acdba935b2428782ba9477",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-non-literal-require",
       "severity": "error",
       "message": "Module specifier is not a string literal: dynamic require/import can load arbitrary code. (no-non-literal-require)",
@@ -995,10 +1125,12 @@
         "column": 15
       },
       "fingerprint": "2d7c997ad84faf3a59c1e21aaef909e2c1b5a60eeb33e7cfc9532a39fd340565",
+      "fingerprintV2": "d2552b4abe599304704dc3f3c7175acd6c02003071d5d8576ffa1cedac49d66b",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-non-literal-require",
       "severity": "error",
       "message": "Module specifier is not a string literal: dynamic require/import can load arbitrary code. (no-non-literal-require)",
@@ -1010,10 +1142,12 @@
         "column": 18
       },
       "fingerprint": "a5385cb8c687de9ba5ca554d45a7a5bf38e24a26f3f19e1fa13781549897e201",
+      "fingerprintV2": "ed3418a050e9f90c36a1824304c1e0d97ded633713553b3ed44df5c9d23a0756",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-non-literal-require",
       "severity": "error",
       "message": "Module specifier is not a string literal: dynamic require/import can load arbitrary code. (no-non-literal-require)",
@@ -1025,10 +1159,12 @@
         "column": 19
       },
       "fingerprint": "7aa834adf143d20b3586d426804b9fd436c47ffe939072cb7ab5612b60ca54c1",
+      "fingerprintV2": "4e1d95596b71a173e0786115cfe0702c7711f12f94773cac46dea655c981ea60",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-prototype-pollution-syntax",
       "severity": "error",
       "message": "Writing to \"__proto__\"/\"constructor.prototype\" pollutes Object.prototype for every object; use Object.defineProperty or a Map. (no-prototype-pollution-syntax)",
@@ -1040,10 +1176,12 @@
         "column": 3
       },
       "fingerprint": "c14319b5d9e07cfb533031130093e2125616870488f013232383c51b64c48547",
+      "fingerprintV2": "c56e0e80bd30d3eef20d7d387a2e7ca64101679193a6618cfc5829519cb06ad1",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-prototype-pollution-syntax",
       "severity": "error",
       "message": "Writing to \"__proto__\"/\"constructor.prototype\" pollutes Object.prototype for every object; use Object.defineProperty or a Map. (no-prototype-pollution-syntax)",
@@ -1055,10 +1193,12 @@
         "column": 3
       },
       "fingerprint": "7c88ace30e50c8b5babf698e3c8159995abc0ad44495674928b03b86c37951f5",
+      "fingerprintV2": "3a9bac6909fb08aa6bee572034572fe2a05a79e2da2beceee66548ae4113a4e0",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-prototype-pollution-syntax",
       "severity": "error",
       "message": "Writing to \"__proto__\"/\"constructor.prototype\" pollutes Object.prototype for every object; use Object.defineProperty or a Map. (no-prototype-pollution-syntax)",
@@ -1070,10 +1210,12 @@
         "column": 12
       },
       "fingerprint": "588133e9ea935a15acf0b78eb1ac0d2f2f79c838477954264a38fe6284480566",
+      "fingerprintV2": "57d745e8fbcbb6fc459dbf8fbaf49c97d534396885e17cca96a773e5181d4bf7",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-sensitive-storage",
       "severity": "error",
       "message": "Storing sensitive data (\"token\") in Web Storage exposes it to XSS; use HttpOnly cookies. (no-sensitive-storage)",
@@ -1085,10 +1227,12 @@
         "column": 3
       },
       "fingerprint": "13c21f494b4c3fe5650f420ac9c19e65f952f64642299aa34eabedd352b121e9",
+      "fingerprintV2": "9cdceeeaf62aef93ebd32d6ad6f7223c5f45b4eb714106db13c38035dd619f43",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-sensitive-storage",
       "severity": "error",
       "message": "Storing sensitive data (\"userPassword\") in Web Storage exposes it to XSS; use HttpOnly cookies. (no-sensitive-storage)",
@@ -1100,10 +1244,12 @@
         "column": 3
       },
       "fingerprint": "11c65655b726acfdf80e3165ae65bd1249d9447eeb6887d0d94e6bc771ff12f6",
+      "fingerprintV2": "a5a70f458c6b5c708ce5c9f28371fbce99ca2f8ffd4ac87909211adb1c544de4",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-sensitive-storage",
       "severity": "error",
       "message": "Storing sensitive data (\"STORED_JWT\") in Web Storage exposes it to XSS; use HttpOnly cookies. (no-sensitive-storage)",
@@ -1115,10 +1261,12 @@
         "column": 3
       },
       "fingerprint": "6fca71bf6532bee4b1ff6ba7c51b7fa4a10699c5fbe79fbf24458628ecaba7bd",
+      "fingerprintV2": "550de3a1d30cd2ff6bb38477ac2db21c6eaccdc0db1b496c96b285cb600924a8",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-serve-index",
       "severity": "warning",
       "message": "Serving a directory listing with serveIndex exposes file names and metadata; serve only the needed files explicitly. (no-serve-index)",
@@ -1130,10 +1278,12 @@
         "column": 26
       },
       "fingerprint": "872be95b61d03f8b1f82b86f343a5eb517731d5fabf2070219cb903ceb35fe8d",
+      "fingerprintV2": "04dcd41a5b077f24404d460e6cf00a0057d445c454bae917a36a1205407a2ef3",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-serve-index",
       "severity": "warning",
       "message": "Serving a directory listing with serveIndex exposes file names and metadata; serve only the needed files explicitly. (no-serve-index)",
@@ -1145,10 +1295,12 @@
         "column": 39
       },
       "fingerprint": "097c8516e18e1caa7dbb02f1c15b9cf18b99dae09e0c663f8f05600a331dd494",
+      "fingerprintV2": "fa848fc0cc732da157081dba69ee1d957cc25d05ea692386bd58f2255fbe79fc",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-serve-index",
       "severity": "warning",
       "message": "Serving a directory listing with serveIndex exposes file names and metadata; serve only the needed files explicitly. (no-serve-index)",
@@ -1160,10 +1312,12 @@
         "column": 18
       },
       "fingerprint": "51da39310aa7e3bb3580e99ee4ea1e35393d4f7f570712eac76e4be890b26b5e",
+      "fingerprintV2": "dc19ef83a30f559d9f25590e9ad9effb05edc963cdd6ed0be71bfbabe941faac",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-serve-index",
       "severity": "warning",
       "message": "Serving a directory listing with serveIndex exposes file names and metadata; serve only the needed files explicitly. (no-serve-index)",
@@ -1175,10 +1329,12 @@
         "column": 1
       },
       "fingerprint": "b3b8181ceff01f33c39ed49d1b9778f138ff798370c35e31b9a0eda8feec339b",
+      "fingerprintV2": "c69ab4db9cdc8b2ebe12c33d1ee44152be380b76365e454c9707b44b31dd516f",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-serve-index",
       "severity": "warning",
       "message": "Serving a directory listing with serveIndex exposes file names and metadata; serve only the needed files explicitly. (no-serve-index)",
@@ -1190,10 +1346,12 @@
         "column": 19
       },
       "fingerprint": "629726141014cddb93907ab23dbde376d2728687414b47e4bdfb5cd09fa3ae9c",
+      "fingerprintV2": "c9257362568e63cce176658b51c2976e9fa4c99c60a19c29df4abdd06e5ff932",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-sql-concat",
       "severity": "error",
       "message": "SQL built by string interpolation/concatenation enables injection; use parameterized queries (?, $1, :name). (no-sql-concat)",
@@ -1205,10 +1363,12 @@
         "column": 13
       },
       "fingerprint": "3920c407bac33ed2c42545ee1e03b00f362dc3783d8492fb0b6b211a065d112e",
+      "fingerprintV2": "7710bf26f5ffb1ee949f2b8eca2ca072ae0b24271d23b2b9e948678d38b81daf",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-sql-concat",
       "severity": "error",
       "message": "SQL built by string interpolation/concatenation enables injection; use parameterized queries (?, $1, :name). (no-sql-concat)",
@@ -1220,10 +1380,12 @@
         "column": 13
       },
       "fingerprint": "f86ac61c9c3169fcda6c27e8ebe552370626ca6cdfffed600d70e319076e3859",
+      "fingerprintV2": "bd5d3b9ca8a50bc998897de3dad970310aabd882f38ea022193a9cc570d8388e",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-sql-concat",
       "severity": "error",
       "message": "SQL built by string interpolation/concatenation enables injection; use parameterized queries (?, $1, :name). (no-sql-concat)",
@@ -1235,10 +1397,12 @@
         "column": 13
       },
       "fingerprint": "288756c4947f53d0749582f21c800802647aea63588f7861643e03741a246565",
+      "fingerprintV2": "80e77d691672b585dfe7eeb15faa0746f1d3b0eea923fd53d8427e313a405b30",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-swallowed-promise-error",
       "severity": "error",
       "message": "Caught error \"e\" is neither referenced nor rethrown: the failure is silently swallowed. (no-swallowed-promise-error)",
@@ -1250,10 +1414,12 @@
         "column": 5
       },
       "fingerprint": "4a957f92ad895af9db0933ffc607eaef54161860fc15a59339eb9b870c4351ad",
+      "fingerprintV2": "619c0da2bb693bd6dc76aee3251208ef562c79d4ed052590656b7c7156209569",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Catch parameter 'e' is caught but never used.",
@@ -1265,10 +1431,12 @@
         "column": 12
       },
       "fingerprint": "5691460f6b2706150af6b417b5d55393fbbe0122e88eeb2031161bc04a22aa87",
+      "fingerprintV2": "405895d38eeff66c9523fd527896d7fadf134408b6f5e34858ffeb73039c2604",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-swallowed-promise-error",
       "severity": "error",
       "message": "Caught error \"err\" is neither referenced nor rethrown: the failure is silently swallowed. (no-swallowed-promise-error)",
@@ -1280,10 +1448,12 @@
         "column": 5
       },
       "fingerprint": "fee89e4348bfc9b96f75b5fc584676d5e75c438841fabd62393c876e7735fa52",
+      "fingerprintV2": "552914baba083306ec416a409a56d471725e6f78bbb177e9d7b8215abc0b4d21",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Catch parameter 'err' is caught but never used.",
@@ -1295,10 +1465,12 @@
         "column": 12
       },
       "fingerprint": "15e5f88a807acde437f78e4fbd8c2c9915f601de2c8bc0eabdf663c4c3b0896c",
+      "fingerprintV2": "68c8f233e6cdc415defeb893482feb4eeb0e980092645faeb38aedb61eeac984",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-swallowed-promise-error",
       "severity": "error",
       "message": "Caught error \"error\" is neither referenced nor rethrown: the failure is silently swallowed. (no-swallowed-promise-error)",
@@ -1310,10 +1482,12 @@
         "column": 5
       },
       "fingerprint": "c113cd50c80960c137853773e42dda9250e9bf5c351a93498ea1614801311831",
+      "fingerprintV2": "c1d66e5c035d7f9741ca6cb921ae0ec713927d2e489e73795f9bdd0de4bd3aa6",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Catch parameter 'error' is caught but never used.",
@@ -1325,10 +1499,12 @@
         "column": 12
       },
       "fingerprint": "8f7f3960365870d08b94b583018836c074cde6e75cadb2d8392067cbbd9e6ffb",
+      "fingerprintV2": "91db25ad1a0ab1aaa84bc13073c513f13966bb925978da4a1f24b9f5f78c998f",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-useless-catch",
       "severity": "error",
       "message": "Unnecessary try/catch wrapper",
@@ -1340,10 +1516,12 @@
         "column": 12
       },
       "fingerprint": "4336385cc9d2ad403f6e2407b179c92b54e4d2e999f0c67933535c2f96bcc6c5",
+      "fingerprintV2": "496dbd790df759042bf08183d64be457c3cce4f7559f37c756b9d2d8e02193ed",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-sync-io-in-async",
       "severity": "warning",
       "message": "\"readFileSync\" blocks the event loop inside an async function; use the promise API instead. (no-sync-io-in-async)",
@@ -1355,10 +1533,12 @@
         "column": 10
       },
       "fingerprint": "88666fa4338f6ac292fe7e5229b9ab70bebe7373ef7eb2672ac6d3699ab10742",
+      "fingerprintV2": "af79909abbc5c67678b52b12520022edca7f147ae92552c4d51eea74b3be69bf",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-non-literal-fs-filename",
       "severity": "warning",
       "message": "fs path argument is non-literal: validate/normalize against a base directory to prevent path traversal. (no-non-literal-fs-filename)",
@@ -1370,10 +1550,12 @@
         "column": 3
       },
       "fingerprint": "b8d7407ce4f60ea259b8abac151f692af78f09c979e57968de4bbb1d72c7fd1e",
+      "fingerprintV2": "be45f20800aa99609c45887081542747217d4b494788d26c5b79e9926a919b37",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-sync-io-in-async",
       "severity": "warning",
       "message": "\"writeFileSync\" blocks the event loop inside an async function; use the promise API instead. (no-sync-io-in-async)",
@@ -1385,10 +1567,12 @@
         "column": 3
       },
       "fingerprint": "1019d7fbe8a03ffccb2b4b7b50152ee3af5b268285baf24fc8af5039747b09ad",
+      "fingerprintV2": "6e7c590346f1a02857c1d4ebef59b567b00bfe5ec88b35183b149f0614e422df",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-sync-io-in-async",
       "severity": "warning",
       "message": "\"existsSync\" blocks the event loop inside an async function; use the promise API instead. (no-sync-io-in-async)",
@@ -1400,10 +1584,12 @@
         "column": 8
       },
       "fingerprint": "19280a566446878ae6ef3045e026b25abf6724e5ad4c9d458f3f9151faf88697",
+      "fingerprintV2": "0a3c28872fa5e34e50157d905f910640c5485efe622c5904811de7a5d1063848",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-sync-io-in-async",
       "severity": "warning",
       "message": "\"existsSync\" blocks the event loop inside an async function; use the promise API instead. (no-sync-io-in-async)",
@@ -1415,10 +1601,12 @@
         "column": 5
       },
       "fingerprint": "4451a3f8baf97627163e86f0e229ba0c4771090fdd28e57c2ac5e12570d2b8f2",
+      "fingerprintV2": "a624c8d9b1333746caeeb600e31accb660989523671bec18afa4a81507062bff",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-unsafe-regex",
       "severity": "warning",
       "message": "Regex has a nested quantifier (ReDoS backtracking pattern); constrain the inner group or use a linear alternative. (no-unsafe-regex)",
@@ -1430,10 +1618,12 @@
         "column": 10
       },
       "fingerprint": "013049388f087d5cc7541f02ee3058a9af306e7e95302b12922ce0861b65b96d",
+      "fingerprintV2": "79ef9885c7ace1389f330e0f007e3f075941ce243d97b22091a63b1cb79be8ff",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-unsafe-regex",
       "severity": "warning",
       "message": "Regex has a nested quantifier (ReDoS backtracking pattern); constrain the inner group or use a linear alternative. (no-unsafe-regex)",
@@ -1445,10 +1635,12 @@
         "column": 10
       },
       "fingerprint": "68e5a4fe1c96ff0235dfa81fcc0e245f894ce3e871679723610c4199ef358d02",
+      "fingerprintV2": "355635d5e4eaeef8f5f9e9c7f7d7e7dd699e7d7a945abef7f6d94ed252f1ac48",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-unsafe-regex",
       "severity": "warning",
       "message": "Regex has a nested quantifier (ReDoS backtracking pattern); constrain the inner group or use a linear alternative. (no-unsafe-regex)",
@@ -1460,10 +1652,12 @@
         "column": 10
       },
       "fingerprint": "3290429c8c67c0d1c38ac79df4717c44c1847aa0e3e6bc3a8dba12f0508fc365",
+      "fingerprintV2": "1d5649f944ef680442aad241c305e937e0acfccf8dd3db62a06cab2230fb71fb",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-unsafe-trust-bypass",
       "severity": "error",
       "message": "Passing non-literal content to \"bypassSecurityTrustResourceUrl\" disables the framework XSS defense; sanitize instead of marking untrusted input as safe. (no-unsafe-trust-bypass)",
@@ -1475,10 +1669,12 @@
         "column": 23
       },
       "fingerprint": "a3e7ad8ec1eed057c22322d443f78374fe22ab27cc6c25c7e4d3c9750c6d71a7",
+      "fingerprintV2": "8601dbf0bce44e046d51ea6aa46ba1954d326d62fb1b4876adc762a048142d4a",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-innerhtml-assignment",
       "severity": "error",
       "message": "Assigning non-literal content to \"innerHTML\" enables XSS; sanitize the input or use textContent. (no-innerhtml-assignment)",
@@ -1490,10 +1686,12 @@
         "column": 3
       },
       "fingerprint": "a6946362e764ac9b896b16bf98873bc24ca1d9be9fced0ad11e7b9ffb690ebd7",
+      "fingerprintV2": "45dce8431c81b128986cf9d8e448d49793941e7fc4fdad040d5daa9ccbf48ea9",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-unsafe-trust-bypass",
       "severity": "error",
       "message": "Passing non-literal content to \"bypassSecurityTrustHtml\" disables the framework XSS defense; sanitize instead of marking untrusted input as safe. (no-unsafe-trust-bypass)",
@@ -1505,10 +1703,12 @@
         "column": 18
       },
       "fingerprint": "bd963ccf96f1492dff9568785965cb25bb0e19bb7713ddb9b8049eaee1fbc6d8",
+      "fingerprintV2": "3d25c592eae2c3a645a2663e7aefc14515f07a3d78364dc2195193ab94c95949",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-unsafe-trust-bypass",
       "severity": "error",
       "message": "Passing non-literal content to \"bypassSecurityTrustScript\" disables the framework XSS defense; sanitize instead of marking untrusted input as safe. (no-unsafe-trust-bypass)",
@@ -1520,10 +1720,12 @@
         "column": 19
       },
       "fingerprint": "0461ac5d0264498cf4c251042823d30d7957eeca6b7f203e6ccbbff360a5cbae",
+      "fingerprintV2": "0353882df2f11d37f5a9ae3f66a54b06c552acce9f14eada5ba87bdce6541d2d",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-innerhtml-assignment",
       "severity": "error",
       "message": "Assigning non-literal content to \"innerHTML\" enables XSS; sanitize the input or use textContent. (no-innerhtml-assignment)",
@@ -1535,10 +1737,12 @@
         "column": 3
       },
       "fingerprint": "cb6e09100cf80701fd5444d81feae3d4257b3baaa653fa0953af7e05286f46e7",
+      "fingerprintV2": "308da70de8b22e400ae75b04f4d2d4db644a6b7644a63ee6e9b7619b4e61cf29",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-vm-dynamic-code",
       "severity": "error",
       "message": "\"runInContext\" executes a non-literal script: arbitrary code execution risk. (no-vm-dynamic-code)",
@@ -1550,10 +1754,12 @@
         "column": 10
       },
       "fingerprint": "3395659d49bec35136f98b82da88c9212ed716c185d3c74ac424bf9f0b009265",
+      "fingerprintV2": "2fec35b918bc481a8221a51c4a9d9f3e5c6a2eb433d00defec89ec59321ac637",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-vm-dynamic-code",
       "severity": "error",
       "message": "\"runInNewContext\" executes a non-literal script: arbitrary code execution risk. (no-vm-dynamic-code)",
@@ -1565,10 +1771,12 @@
         "column": 10
       },
       "fingerprint": "b3ad723e8a211be6e8dbcfc6bf4212f5850da8688c43dd37e52a95164408cb64",
+      "fingerprintV2": "88a329d8d16dcc10f1883a63077f0a129a462bc97cbc04329284bb54a991d330",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-vm-dynamic-code",
       "severity": "error",
       "message": "\"runInThisContext\" executes a non-literal script: arbitrary code execution risk. (no-vm-dynamic-code)",
@@ -1580,10 +1788,12 @@
         "column": 10
       },
       "fingerprint": "e29881591649e953e3b2a673638637fda220bc36b0aa06001df3589e6541c3f3",
+      "fingerprintV2": "ee2f6c353b3aeea655cf89142837a64c4c4ba159470914129a38be13c595276e",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Parameter 'body' is declared but never used. Unused parameters should start with a '_'.",
@@ -1595,10 +1805,12 @@
         "column": 25
       },
       "fingerprint": "32be5d73138295ff7eb50dfc60aafb391055480e158a8dc028cd3cdb7e5eb0c4",
+      "fingerprintV2": "8fa2c96913f7eec6462bd15d0e46c89eabd5bec8047c2458350d3885fc046eed",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-weak-hash",
       "severity": "warning",
       "message": "\"md5\" is a broken hash algorithm: use SHA-256+ or a password-specific KDF. (no-weak-hash)",
@@ -1610,10 +1822,12 @@
         "column": 10
       },
       "fingerprint": "470b8b5e7889828e0de1555cb602f3492e7edeb9896b83fc4b15479b177f936b",
+      "fingerprintV2": "2e8af6338b994438e885ccd498b9b3e45cd8d05cc0ab6b5705c24ed0dd481da7",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-weak-hash",
       "severity": "warning",
       "message": "\"sha1\" is a broken hash algorithm: use SHA-256+ or a password-specific KDF. (no-weak-hash)",
@@ -1625,10 +1839,12 @@
         "column": 10
       },
       "fingerprint": "b12e1c097ff9eef9360948e4a59355d49d9adae46fd8b0298ed9a11ef79bb688",
+      "fingerprintV2": "7e7318eb81f89fdd4cd07fe1a4de573b9199ae41d329f9c9cb8322d4a087b8ae",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-weak-hash",
       "severity": "warning",
       "message": "\"md5\" is a broken hash algorithm: use SHA-256+ or a password-specific KDF. (no-weak-hash)",
@@ -1640,10 +1856,12 @@
         "column": 10
       },
       "fingerprint": "bd716df35fcc9f4a5c8d7415a87341f50aab765808c33b2df7bd29adf3ca4bcb",
+      "fingerprintV2": "bfc20aec142b780b5108026fa12fbaf8ccd66c79d653a740cb622d5dc5dfc4b1",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Function 'load' is declared but never used.",
@@ -1655,10 +1873,12 @@
         "column": 16
       },
       "fingerprint": "e931a192c8ae687b35aa7c00de363e27453fbba4e5d9c574f804ac90104f2307",
+      "fingerprintV2": "b4af81ed50a5a84a43fd5db812f6e75c5cb2d2375241b4178ade8f5ff54f6201",
+      "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
     {
-      "contractVersion": "2",
+      "contractVersion": "3",
       "ruleId": "lintsight/no-empty-catch",
       "severity": "error",
       "message": "Unexpected empty catch block. Handle the error or rethrow it. (no-empty-catch)",
@@ -1670,6 +1890,8 @@
         "column": 5
       },
       "fingerprint": "9c39bee2e77ff06dae4908708fa8139f04d863316ebc26ef87dee4721d361d18",
+      "fingerprintV2": "2f2c083c60dbbedd79f78af012286e619727c06906aeee386843df1ebd7a31ae",
+      "fingerprintVersion": "2",
       "owner": "lintsight-js"
     }
   ]

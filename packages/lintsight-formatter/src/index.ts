@@ -35,6 +35,8 @@ export interface ReportLike {
     pathEvents?: PathEventLike[]
     /** M3：SARIF partialFingerprints 消费面（可选） */
     fingerprint?: string
+    /** O4：v2 上下文稳定指纹（SARIF 双键输出） */
+    fingerprintV2?: string
   }[]
 }
 

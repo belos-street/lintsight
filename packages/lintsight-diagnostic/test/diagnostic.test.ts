@@ -4,13 +4,18 @@
 import { describe, expect, test } from 'bun:test'
 import {
   CONTRACT_VERSION,
+  FINGERPRINT_VERSION,
   computeFingerprint,
+  computeFingerprintV2,
+  createLineIndex,
   normalizeDiagnostics,
   normalizeFilePath,
+  normalizeLineText,
   normalizeRuleId,
   sortDiagnostics,
   suppressSuperseded,
   toLintsightDiagnostic,
+  toLintsightDiagnostics,
   TYPE_AWARE_ERROR_RULE_ID,
   type LintsightDiagnostic,
   type NormalizedDiagnostic,
@@ -18,6 +23,11 @@ import {
 } from '../src/index'
 
 const ROOT = '/Users/dev/repo'
+
+const toDiag = (
+  d: Parameters<typeof toLintsightDiagnostic>[0]
+): ReturnType<typeof toLintsightDiagnostic> =>
+  toLintsightDiagnostic(d, { lineText: '' })
 
 describe('normalizeRuleId', () => {
   test('plugin(rule) → plugin/rule', () => {
@@ -88,9 +98,103 @@ describe('fingerprint（M1-DR2）', () => {
   })
 })
 
+describe('fingerprint v2（O4 上下文稳定指纹）', () => {
+  const base: NormalizedDiagnostic = {
+    ruleId: 'eslint/no-empty',
+    severity: 'error',
+    message: 'Empty block statement.',
+    file: 'src/a.ts',
+    span: { offset: 30, length: 5, line: 3, column: 3 }
+  }
+  const lineText = '  try {} catch {}'
+
+  test('行号漂移（上方插 5 行）→ v1 变、v2 不变', () => {
+    const v1Old = computeFingerprint(base)
+    const v1Shifted = computeFingerprint({
+      ...base,
+      span: { ...base.span, offset: 80, line: 8 }
+    })
+    expect(v1Shifted).not.toBe(v1Old)
+
+    const ctxOld = { lineText }
+    const ctxShifted = { lineText } // 行内容不变，仅行号/offset 变（v2 输入不含位置）
+    expect(computeFingerprintV2(base, ctxOld)).toBe(
+      computeFingerprintV2(
+        { ...base, span: { ...base.span, offset: 80, line: 8 } },
+        ctxShifted
+      )
+    )
+  })
+
+  test('message 文案/变量名变化 → v1 变、v2 不变', () => {
+    const changed = { ...base, message: "Variable 'renamed' is unused." }
+    expect(computeFingerprint(changed)).not.toBe(computeFingerprint(base))
+    expect(computeFingerprintV2(changed, { lineText })).toBe(
+      computeFingerprintV2(base, { lineText })
+    )
+  })
+
+  test('同行空白/缩进/尾随空白归一 → v2 稳定；行内容改动 → v2 变化', () => {
+    expect(normalizeLineText('  try  {}   catch {}  ')).toBe('try {} catch {}')
+    expect(
+      computeFingerprintV2(base, { lineText: '  try {} catch {}   ' })
+    ).toBe(computeFingerprintV2(base, { lineText }))
+    expect(
+      computeFingerprintV2(base, { lineText: '  try { throw e } catch {}' })
+    ).not.toBe(computeFingerprintV2(base, { lineText }))
+  })
+
+  test('createLineIndex：1-based 行文本 / CRLF / 越界空串', () => {
+    const idx = createLineIndex('a\r\nb\r\nc')
+    expect(idx.lineCount).toBe(3)
+    expect(idx.lineText(1)).toBe('a')
+    expect(idx.lineText(2)).toBe('b')
+    expect(idx.lineText(3)).toBe('c')
+    expect(idx.lineText(0)).toBe('')
+    expect(idx.lineText(9)).toBe('')
+  })
+
+  test('同 (ruleId,file,行文本) 的 occurrence 区分且与输入顺序无关', () => {
+    const d1 = { ...base, span: { offset: 10, length: 4, line: 2, column: 1 } }
+    const d2 = { ...base, span: { offset: 40, length: 4, line: 2, column: 17 } }
+    const line = 'x = 1; x = 1'
+    const out1 = toLintsightDiagnostics([d1, d2], () => line)
+    const out2 = toLintsightDiagnostics([d2, d1], () => line)
+    expect(out1[0].fingerprintV2).not.toBe(out1[1].fingerprintV2)
+    expect(out1[0].fingerprintV2).toBe(out2[1].fingerprintV2)
+    expect(out1[1].fingerprintV2).toBe(out2[0].fingerprintV2)
+    expect(out1.every((d) => d.fingerprintVersion === '2')).toBe(true)
+    expect(out1[0].fingerprintV2).toBe(
+      computeFingerprintV2(d1, { lineText: line, occurrence: 1 })
+    )
+    expect(out1[1].fingerprintV2).toBe(
+      computeFingerprintV2(d2, { lineText: line, occurrence: 2 })
+    )
+    expect(out1[1].fingerprintV2).not.toBe(
+      computeFingerprintV2(d2, { lineText: line, occurrence: 1 })
+    )
+  })
+
+  test('同文件同规则重复命中（不同行相同文本）→ occurrence 稳定且行漂移不变', () => {
+    const mk = (line: number, offset: number) => ({
+      ...base,
+      span: { offset, length: 4, line, column: 1 }
+    })
+    const oldA = mk(2, 10)
+    const oldB = mk(5, 60)
+    const newA = mk(7, 90)
+    const newB = mk(10, 140)
+    const outOld = toLintsightDiagnostics([oldA, oldB], () => 'eval(x)')
+    const outNew = toLintsightDiagnostics([newA, newB], () => 'eval(x)')
+    expect(outOld[0].fingerprintV2).toBe(outNew[0].fingerprintV2)
+    expect(outOld[1].fingerprintV2).toBe(outNew[1].fingerprintV2)
+    expect(outOld[0].fingerprintV2).not.toBe(outOld[1].fingerprintV2)
+  })
+})
+
 describe('owner 推导与统一模型', () => {
   test('lintsight/ 前缀 → lintsight-js，其余 → oxlint-native', () => {
-    const d = toLintsightDiagnostic({
+    const d = toDiag({
       ruleId: 'lintsight/no-empty-catch',
       severity: 'error',
       message: 'm',
@@ -99,9 +203,12 @@ describe('owner 推导与统一模型', () => {
     })
     expect(d.owner).toBe('lintsight-js')
     expect(d.contractVersion).toBe(CONTRACT_VERSION)
-    expect(CONTRACT_VERSION).toBe('2')
+    expect(CONTRACT_VERSION).toBe('3')
+    expect(d.fingerprintVersion).toBe(FINGERPRINT_VERSION)
+    expect(FINGERPRINT_VERSION).toBe('2')
+    expect(d.fingerprintV2).toMatch(/^[0-9a-f]{64}$/)
     expect(
-      toLintsightDiagnostic({
+      toDiag({
         ruleId: 'eslint/no-debugger',
         severity: 'warning',
         message: 'm',
@@ -113,7 +220,7 @@ describe('owner 推导与统一模型', () => {
 
   test('owner 推导：lintsight-engine/ 前缀 → lintsight-engine', () => {
     expect(
-      toLintsightDiagnostic({
+      toDiag({
         ruleId: 'lintsight-engine/no-path-traversal',
         severity: 'error',
         message: 'm',
@@ -140,7 +247,7 @@ describe('owner 推导与统一模型', () => {
         column: 3
       }
     ]
-    const withEvents = toLintsightDiagnostic({
+    const withEvents = toDiag({
       ruleId: 'lintsight-engine/no-path-traversal',
       severity: 'error',
       message: 'm',
@@ -150,7 +257,7 @@ describe('owner 推导与统一模型', () => {
     })
     expect(withEvents.pathEvents).toEqual(events)
 
-    const empty = toLintsightDiagnostic({
+    const empty = toDiag({
       ruleId: 'lintsight-engine/no-path-traversal',
       severity: 'error',
       message: 'm',
@@ -160,7 +267,7 @@ describe('owner 推导与统一模型', () => {
     })
     expect(empty.pathEvents).toBeUndefined()
     expect(
-      toLintsightDiagnostic({
+      toDiag({
         ruleId: 'lintsight/no-empty-catch',
         severity: 'error',
         message: 'm',
@@ -174,7 +281,7 @@ describe('owner 推导与统一模型', () => {
 describe('确定性排序（M1-DR4）', () => {
   test('乱序输入 → (file, offset, ruleId) 稳定有序', () => {
     const mk = (file: string, offset: number, ruleId: string) =>
-      toLintsightDiagnostic({
+      toDiag({
         ruleId,
         severity: 'warning',
         message: 'm',
@@ -288,6 +395,8 @@ describe('suppressSuperseded（M2 T2.5 双报消解，design-m2 §4.4）', () =>
     file,
     span: { offset, length: 10, line, column: 1 },
     fingerprint: 'f'.repeat(64),
+    fingerprintV2: 'e'.repeat(64),
+    fingerprintVersion: FINGERPRINT_VERSION,
     owner: ruleId.startsWith('lintsight-engine/')
       ? 'lintsight-engine'
       : ruleId.startsWith('lintsight/')

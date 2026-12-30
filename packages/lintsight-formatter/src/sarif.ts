@@ -132,10 +132,15 @@ export function formatSarif(
             )
           }
         : {}),
-      ...(d.fingerprint
+      ...(d.fingerprint || d.fingerprintV2
         ? {
             partialFingerprints: {
-              lintsightFingerprintV1: d.fingerprint
+              ...(d.fingerprint
+                ? { lintsightFingerprintV1: d.fingerprint }
+                : {}),
+              ...(d.fingerprintV2
+                ? { lintsightFingerprintV2: d.fingerprintV2 }
+                : {})
             }
           }
         : {})

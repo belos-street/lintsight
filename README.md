@@ -12,7 +12,7 @@
 - **污点分析带证据链**：引擎 taint 规则输出 `source → propagation → [sanitizer] → sink` 的 pathEvents 证据链，供消费方（平台/人工）研判与复核。
 - **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；6 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost，5586 文件）+ React/JSX 样本 2 文件（当前语料基线 5588 文件）作为语料库基线，诊断面漂移即评审信号；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
 - **fail-open**：引擎二进制缺失或崩溃 → 自动降级纯 M1 扫描，绝不阻塞业务流水线。
-- **确定性输出**：诊断按 (file, offset, ruleId) 排序，指纹 = `sha256(ruleId + file + span + message)`，跨运行可 diff、可入库。
+- **确定性输出**：诊断按 (file, offset, ruleId) 排序；契约 v3（O4）提供双指纹：`fingerprint`（v1 兼容：span+message）与 **`fingerprintV2`**（上下文稳定：ruleId + file + 行文本归一化 hash + occurrence，对插行/无关编辑/message 变化稳定；SARIF 输出 `lintsightFingerprintV1`/`V2` 双键）。
 - **内容哈希缓存**：oxlint（M1）诊断按文件缓存（含无诊断文件）；引擎诊断每轮基于全量扫描单元重算——降级恢复、全局图规则增量完整性、tsconfig/package.json 变更天然一致。配置/插件/type-aware 环境（tsconfig + tsgolint 版本）指纹变化自动失效；`--fix` 模式自动绕过。
 - **Vue SFC 支持**：虚拟块就地虚拟化（保 import 解析上下文），诊断位置 1:1 回映射；`--fix` 行数不变的 safe fix 差量回写。
 - **type-aware 编排**：`typeAware: true` 追加 oxlint `--type-aware`（tsgolint），伴生依赖缺失自动降级并提示。
@@ -62,13 +62,15 @@ json 报告（`--format json` 默认输出）节选：
 
 ```json
 {
-  "contractVersion": "2",
+  "contractVersion": "3",
   "ruleId": "lintsight-engine/no-path-traversal",
   "severity": "error",
   "message": "Untrusted filename from fs.readdirSync reaches fs.readFileSync without sanitization; …",
   "file": "routes/files.ts",
   "span": { "offset": 512, "length": 24, "line": 18, "column": 5 },
   "fingerprint": "9c1f…",
+  "fingerprintV2": "b7d2…",
+  "fingerprintVersion": "2",
   "owner": "lintsight-engine",
   "pathEvents": [
     { "kind": "source", "node": "fs.readdirSync", "offset": 231, "line": 8, "column": 16 },
@@ -287,7 +289,7 @@ bun run bench           # hyperfine 万行基准：<10s 硬门禁 + 引擎/端�
 
 ```bash
 bun install
-bun run test          # 全部 Bun 测试（自动构建规则集产物；当前 195 用例）
+bun run test          # 全部 Bun 测试（自动构建规则集产物；当前 204 用例）
 bun run lint          # dev-lint（0 警告基线）
 bun run format        # oxfmt
 bun run test:rust     # Rust 引擎测试（当前 101 用例）
