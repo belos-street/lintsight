@@ -70,7 +70,7 @@ describe('cache: 键敏感性与条目读写', () => {
       const key = createCacheKey(ctx, 'hash-x')
       const diagnostics = [
         {
-          contractVersion: '3',
+          contractVersion: '4',
           ruleId: 'lintsight/no-empty-catch',
           severity: 'error' as const,
           message: 'm',

@@ -20,8 +20,8 @@ describe('竖切闭环（§11.3）', () => {
     // 报告整体重跑一致 → 指纹与顺序均稳定（M1-DR4）
     expect(JSON.stringify(r2.report)).toBe(JSON.stringify(r1.report))
 
-    // contractVersion 契约（O4 指纹 v2 → v3）
-    expect(r1.report!.contractVersion).toBe('3')
+    // contractVersion 契约（O2 baseline → v4）
+    expect(r1.report!.contractVersion).toBe('4')
 
     const own = r1.report!.diagnostics.filter(
       (d) => d.ruleId === 'lintsight/no-empty-catch'

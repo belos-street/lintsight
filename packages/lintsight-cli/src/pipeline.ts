@@ -51,6 +51,12 @@ import {
   runEngine,
   typeAwareEnvFingerprint
 } from './engine-bridge'
+import {
+  loadBaseline,
+  matchBaseline,
+  writeBaseline,
+  type BaselineFile
+} from './baseline'
 
 export const CACHE_DIR_NAME = '.lintsight-cache'
 const SCAN_EXTS = new Set([
@@ -103,8 +109,25 @@ async function looksLikeGeneratedBundle(abs: string): Promise<boolean> {
 export interface LintsightReport {
   contractVersion: string
   files: number
-  summary: { error: number; warning: number; info: number }
+  summary: {
+    /** 报告输出诊断计数（--include-suppressed 时包含 existing） */
+    error: number
+    warning: number
+    info: number
+    /** O2：新增诊断计数（exit code 仅按 newError 计算） */
+    newError: number
+    newWarning: number
+    /** O2：命中 baseline 的既有诊断数（默认抑制不输出） */
+    baselineSuppressed: number
+  }
   diagnostics: LintsightDiagnostic[]
+}
+
+export interface BaselineInfo {
+  path: string
+  entries: number
+  suppressed: number
+  updated: true
 }
 
 export interface PipelineResult {
@@ -113,6 +136,8 @@ export interface PipelineResult {
   error?: string
   /** M2 引擎降级标注（design-m2 M2-DR3 fail-open）：true = 本轮曾尝试引擎但失败，纯 M1 出结果（不进报告 JSON） */
   degraded?: boolean
+  /** O2：--update-baseline 写入结果（不进报告 JSON） */
+  baseline?: BaselineInfo
 }
 
 interface Collected {
@@ -185,6 +210,12 @@ export interface PipelineOptions {
   cache?: boolean
   /** 引擎文件级并行线程数（--concurrency），缺省全核 */
   concurrency?: number
+  /** O2：baseline 文件（相对 cwd）；匹配诊断视为 existing，不阻断 exit code */
+  baseline?: string
+  /** O2：扫描后把当前全部诊断原子写入 baseline 文件（exit 0；写失败 exit 2） */
+  updateBaseline?: string
+  /** O2：输出全部诊断并标注 baselineStatus（默认仅输出新增） */
+  includeSuppressed?: boolean
 }
 
 /** 运行错误统一出口（M1-DR3）：任何未预期异常（IO/权限/虚拟化/写盘）都必须收敛为
@@ -241,6 +272,21 @@ async function runPipelineInner(
     }
   } catch (e) {
     return { exitCode: 2, report: null, error: (e as Error).message }
+  }
+
+  // O2：baseline 在任何扫描之前加载/校验（缺失/损坏 → exit 2，不静默）
+  let baselineData: BaselineFile | null = null
+  if (opts.baseline !== undefined) {
+    const baselinePath = path.resolve(cwd, opts.baseline)
+    const loaded = await loadBaseline(baselinePath)
+    if (!loaded.ok || !loaded.baseline) {
+      return {
+        exitCode: 2,
+        report: null,
+        error: `baseline 无效（${baselinePath}）:\n${loaded.errors.map((e) => `  - ${e}`).join('\n')}`
+      }
+    }
+    baselineData = loaded.baseline
   }
 
   let files: string[]
@@ -548,25 +594,101 @@ async function runPipelineInner(
     }
     const diagnostics = sortDiagnostics(suppressSuperseded(merged))
 
-    const summary = { error: 0, warning: 0, info: 0 }
-    for (const d of diagnostics) {
+    // O2 baseline 分类/过滤：在抑制消解 + 排序之后、summary/exit code 之前；
+    // 缓存仍保存原始诊断（baseline 状态不进缓存键/条目）。
+    const baselineActive =
+      baselineData !== null || opts.updateBaseline !== undefined
+    let reportedDiagnostics = diagnostics
+    let newDiagnostics = diagnostics
+    let existingDiagnostics: LintsightDiagnostic[] = []
+    if (baselineActive) {
+      const matched = baselineData
+        ? matchBaseline(diagnostics, baselineData)
+        : {
+            newDiagnostics: diagnostics,
+            existingDiagnostics: [] as LintsightDiagnostic[],
+            existingFingerprints: new Set<string>()
+          }
+      const existingSet = matched.existingFingerprints
+      const classified = diagnostics.map((d) => ({
+        ...d,
+        baselineStatus: existingSet.has(d.fingerprintV2)
+          ? ('existing' as const)
+          : ('new' as const)
+      }))
+      newDiagnostics = classified.filter((d) => d.baselineStatus === 'new')
+      existingDiagnostics = classified.filter(
+        (d) => d.baselineStatus === 'existing'
+      )
+      reportedDiagnostics = opts.includeSuppressed ? classified : newDiagnostics
+    }
+
+    const summary = {
+      error: 0,
+      warning: 0,
+      info: 0,
+      newError: 0,
+      newWarning: 0,
+      baselineSuppressed: existingDiagnostics.length
+    }
+    for (const d of reportedDiagnostics) {
       if (d.severity === 'error') summary.error++
       else if (d.severity === 'warning') summary.warning++
       else summary.info++
     }
+    for (const d of newDiagnostics) {
+      if (d.severity === 'error') summary.newError++
+      else if (d.severity === 'warning') summary.newWarning++
+    }
+
+    let baselineInfo: BaselineInfo | undefined
+    if (opts.updateBaseline !== undefined) {
+      const target = path.resolve(cwd, opts.updateBaseline)
+      try {
+        const entries = await writeBaseline(target, diagnostics, {
+          contractVersion: CONTRACT_VERSION,
+          toolVersion: pkg.version
+        })
+        baselineInfo = {
+          path: target,
+          entries,
+          suppressed: existingDiagnostics.length,
+          updated: true
+        }
+      } catch (e) {
+        return {
+          exitCode: 2,
+          report: null,
+          error: `baseline 写入失败（${target}）: ${(e as Error).message}`
+        }
+      }
+    }
 
     logger.info(
-      `scanned ${scannedFiles} file(s) (cache: ${hits} hit / ${misses.length} miss), ${diagnostics.length} diagnostic(s)`
+      `scanned ${scannedFiles} file(s) (cache: ${hits} hit / ${misses.length} miss), ${diagnostics.length} diagnostic(s)${
+        baselineActive
+          ? ` (new ${newDiagnostics.length}, baseline-suppressed ${existingDiagnostics.length})`
+          : ''
+      }`
     )
 
+    const exitCode: 0 | 1 =
+      opts.updateBaseline !== undefined
+        ? 0 // 建 baseline 不阻断 CI（默认退出 0 + 提示）
+        : summary.newError > 0
+          ? 1
+          : 0
+
     return {
-      exitCode: summary.error > 0 ? 1 : 0,
+      exitCode,
       degraded,
+      ...(baselineInfo ? { baseline: baselineInfo } : {}),
       report: {
-        contractVersion: diagnostics[0]?.contractVersion ?? CONTRACT_VERSION,
+        contractVersion:
+          reportedDiagnostics[0]?.contractVersion ?? CONTRACT_VERSION,
         files: units.length,
         summary,
-        diagnostics
+        diagnostics: reportedDiagnostics
       }
     }
   } finally {

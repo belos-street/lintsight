@@ -6,9 +6,15 @@
  */
 
 export interface ReportSummary {
+  /** 报告输出诊断计数（--include-suppressed 时包含 existing） */
   error: number
   warning: number
   info: number
+  /** O2：新增诊断计数（exit code 依据） */
+  newError: number
+  newWarning: number
+  /** O2：命中 baseline 的既有诊断数 */
+  baselineSuppressed: number
 }
 
 /** SARIF codeFlows/relatedLocations 的证据链事件（结构化本地类型，与
@@ -39,6 +45,8 @@ export interface ReportLike {
     fingerprint?: string
     /** O4：v2 上下文稳定指纹（SARIF 双键输出） */
     fingerprintV2?: string
+    /** O2：baseline 分类（SARIF properties.baselineStatus + existing suppressions） */
+    baselineStatus?: 'new' | 'existing'
   }[]
 }
 
@@ -54,9 +62,11 @@ export function formatText(report: ReportLike): string {
     )
   }
   if (report.diagnostics.length > 0) lines.push('')
-  lines.push(
-    `summary: ${report.summary.error} error(s), ${report.summary.warning} warning(s), ${report.summary.info} info, ${report.files} file(s)`
-  )
+  let summary = `summary: ${report.summary.error} error(s), ${report.summary.warning} warning(s), ${report.summary.info} info, ${report.files} file(s)`
+  if (report.summary.baselineSuppressed > 0) {
+    summary += `, ${report.summary.baselineSuppressed} baseline-suppressed`
+  }
+  lines.push(summary)
   return lines.join('\n')
 }
 

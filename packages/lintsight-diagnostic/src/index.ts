@@ -1,14 +1,16 @@
 /**
  * @lintsight/diagnostic —— 统一诊断模型、oxlint JSON 归一化、指纹、规则注册表（design-m1 §4.4/§4.6）。
- * contractVersion="3"（O4）：字段变更必须递增并以快照测试锁定。
+ * contractVersion="4"（O2）：字段变更必须递增并以快照测试锁定。
  * v2 变更：诊断可携带 pathEvents（引擎证据链 → SARIF codeFlows/relatedLocations）。
  * v3 变更（O4 指纹 v2）：新增 `fingerprintV2`（上下文稳定指纹）+ `fingerprintVersion`，
  *   保留 `fingerprint` = v1（sha256(ruleId+file+span+message)）至少一个版本兼容。
+ * v4 变更（O2 本地 baseline）：诊断可携带 `baselineStatus`（"new" | "existing"）；
+ *   报告 summary 增加 `newError` / `newWarning` / `baselineSuppressed`。
  */
 
 import { getRegistryEntry } from './registry'
 
-export const CONTRACT_VERSION = '3'
+export const CONTRACT_VERSION = '4'
 /** 稳定指纹口径版本（诊断字段 `fingerprintVersion`） */
 export const FINGERPRINT_VERSION = '2' as const
 
@@ -88,6 +90,8 @@ export interface LintsightDiagnostic {
   owner: Owner
   /** 引擎数据流证据链（taint path）；JS 语法级诊断无此字段 */
   pathEvents?: PathEvent[]
+  /** O2：baseline 分类（仅启用 --baseline/--update-baseline 时出现） */
+  baselineStatus?: 'new' | 'existing'
 }
 
 // —— 归一化 ——

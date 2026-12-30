@@ -100,7 +100,7 @@ bun run corpus:check        # 语料库基线：全量扫描 + 双报率 0 断�
 - spike 任务必须产出可验证证据（`docs/spikes/` 报告）才算完成。
 - 文档版本化：requirements-v0.x.md / design-*-v0.x.md 带修订记录；决策记录（DR）必须含备选与否决理由。
 - fixtures 是规则的用例契约：改实现不改用例 = 没改对；放宽断言必须在 PR 说明。
-- 报告 golden file：`packages/lintsight-cli/test/__golden__/report-v3.json`（契约 v3 / O4 双指纹）——报告 schema 或规则面变化的 diff 即评审信号；重新生成：删除该文件重跑 `bun test`。
+- 报告 golden file：`packages/lintsight-cli/test/__golden__/report-v4.json`（契约 v4 / O2 baseline 字段 + O4 双指纹）——报告 schema 或规则面变化的 diff 即评审信号；重新生成：删除该文件重跑 `bun test`。
 - ⚠️ **Bun workspaces 链接坑**：member 的 package.json 依赖变更后 `bun install` 可能不重建链接（报 no changes 但模块找不到）——删除该 member 的 `node_modules/` 再 `bun install`。
 - 提交前全绿：`bun run format && bun run lint && bun run test`，以及 Rust 侧 `cargo fmt --manifest-path crates/lintsight-engine/Cargo.toml -- --check && bun run lint:rust && bun run test:rust`。
 
@@ -116,6 +116,8 @@ bun run corpus:check        # 语料库基线：全量扫描 + 双报率 0 断�
 | [docs/design/fingerprint-v2-v0.1.md](docs/design/fingerprint-v2-v0.1.md) | O4 指纹 v2 设计（候选 A 上下文指纹/字段名/稳定性实验/迁移） |
 | [docs/design/sarif-compliance-v0.1.md](docs/design/sarif-compliance-v0.1.md) | O3 本地 SARIF 2.1.0 合规（官方 schema vendor/校验器/URI 编码/元数据） |
 | [docs/design/robustness-testing-v0.1.md](docs/design/robustness-testing-v0.1.md) | O5 鲁棒性测试（JSONC 属性/协议加固/Rust 边界/smoke） |
+| [docs/design/baseline-v0.1.md](docs/design/baseline-v0.1.md) | O2 本地 baseline 过滤（格式/契约 v4/CLI/缓存/SARIF 抑制） |
+| [docs/design/platform-protocol-v0.1.md](docs/design/platform-protocol-v0.1.md) | 平台对接协议参考草案（消费方 backlog） |
 | [docs/spikes/vertical-slice-m1.md](docs/spikes/vertical-slice-m1.md) | 竖切验证报告（技术可行性实证 + oxlint 行为实测） |
 | [docs/spikes/oxc-crate-poc.md](docs/spikes/oxc-crate-poc.md) | spike ①：oxc crate 直连 PoC（M2 路线验证，性能/内存/CFG 实测） |
 | [docs/spikes/tsgolint-spike3.md](docs/spikes/tsgolint-spike3.md) | spike ③：tsgolint 类型感知实测（跑通性/兼容坑/no-misused-promises/sourceCode 能力） |

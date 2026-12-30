@@ -12,7 +12,7 @@ import { runMigrateCommand } from './migrate'
 
 const args = process.argv.slice(2)
 
-const usage = `lintsight v${pkg.version} — usage: lintsight <paths...> [--config <lintsight.config.json>] [--format json|text|sarif] [--output <file>] [--log-level debug|info|warn|error] [--concurrency <n>] [--fix] [--no-cache]
+const usage = `lintsight v${pkg.version} — usage: lintsight <paths...> [--config <lintsight.config.json>] [--format json|text|sarif] [--output <file>] [--log-level debug|info|warn|error] [--concurrency <n>] [--fix] [--no-cache] [--baseline <file>] [--update-baseline <file>] [--include-suppressed]
        lintsight migrate --from eslint [--config <eslint.config.js>] [--output <lintsight.config.json>] [--json]`
 
 function readOption(name: string): string | undefined {
@@ -50,7 +50,9 @@ const optionNames = [
   '--log-level',
   '--config',
   '--output',
-  '--concurrency'
+  '--concurrency',
+  '--baseline',
+  '--update-baseline'
 ]
 const paths = args.filter(
   (a, i) => !a.startsWith('-') && !optionNames.includes(args[i - 1]) // 前一个是选项名 → 当前是选项值
@@ -67,6 +69,19 @@ if (args.includes('--concurrency')) {
   concurrency = n
 }
 
+function readRequiredPathOption(name: string): string | undefined {
+  if (!args.includes(name)) return undefined
+  const raw = readOption(name)
+  if (raw === undefined || raw.startsWith('--')) {
+    console.error(`lintsight: ${name} 缺少路径参数`)
+    process.exit(2)
+  }
+  return raw
+}
+
+const baseline = readRequiredPathOption('--baseline')
+const updateBaseline = readRequiredPathOption('--update-baseline')
+
 if (paths.length === 0) {
   console.error(usage)
   process.exit(2)
@@ -78,9 +93,17 @@ const result = await runPipeline(paths, {
   logLevel: logLevel as LogLevel,
   fix: args.includes('--fix'),
   cache: !args.includes('--no-cache'),
-  concurrency
+  concurrency,
+  baseline,
+  updateBaseline,
+  includeSuppressed: args.includes('--include-suppressed')
 })
 if (result.error) logger.error(result.error)
+if (result.baseline?.updated) {
+  console.error(
+    `[lintsight] baseline written: ${result.baseline.path} (${result.baseline.entries} entries)`
+  )
+}
 if (result.report) {
   // SARIF 规则目录：注册表 → SarifRuleMeta（helpUri 仅自有规则给规则面锚点；
   // 锚点中文必须百分号编码，否则违反 SARIF helpUri 的 uri format）

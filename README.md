@@ -14,6 +14,7 @@
 - **fail-open**：引擎二进制缺失或崩溃 → 自动降级纯 M1 扫描，绝不阻塞业务流水线。
 - **确定性输出**：诊断按 (file, offset, ruleId) 排序；契约 v3（O4）提供双指纹：`fingerprint`（v1 兼容：span+message）与 **`fingerprintV2`**（上下文稳定：ruleId + file + 行文本归一化 hash + occurrence，对插行/无关编辑/message 变化稳定；SARIF 输出 `lintsightFingerprintV1`/`V2` 双键）。
 - **SARIF 2.1.0 合规**：输出通过官方 SARIF JSON Schema（draft-04）离线测试门禁；路径/`helpUri` 百分号编码；规则目录含 `shortDescription`/`fullDescription`/`defaultConfiguration`/`helpUri`/CWE `properties.tags`。
+- **本地 baseline 过滤（O2）**：`--update-baseline <file>` 建立 v2 指纹基线（exit 0 + 提示），`--baseline <file>` 只报新增/变更问题（旧问题不阻断 exit code）；`--include-suppressed` 输出全部并标注 `baselineStatus`（SARIF 映射 `suppressions`）；baseline 不进缓存，换基线即时生效。
 - **内容哈希缓存**：oxlint（M1）诊断按文件缓存（含无诊断文件）；引擎诊断每轮基于全量扫描单元重算——降级恢复、全局图规则增量完整性、tsconfig/package.json 变更天然一致。配置/插件/type-aware 环境（tsconfig + tsgolint 版本）指纹变化自动失效；`--fix` 模式自动绕过。
 - **Vue SFC 支持**：虚拟块就地虚拟化（保 import 解析上下文），诊断位置 1:1 回映射；`--fix` 行数不变的 safe fix 差量回写。
 - **type-aware 编排**：`typeAware: true` 追加 oxlint `--type-aware`（tsgolint），伴生依赖缺失自动降级并提示。
@@ -63,7 +64,7 @@ json 报告（`--format json` 默认输出）节选：
 
 ```json
 {
-  "contractVersion": "3",
+  "contractVersion": "4",
   "ruleId": "lintsight-engine/no-path-traversal",
   "severity": "error",
   "message": "Untrusted filename from fs.readdirSync reaches fs.readFileSync without sanitization; …",
@@ -85,9 +86,9 @@ json 报告（`--format json` 默认输出）节选：
 
 | 退出码 | 含义                              |
 | --- | ------------------------------- |
-| 0   | 无 error 级诊断                     |
+| 0   | 无 error 级诊断（启用 `--baseline` 时仅按新增 error 计算；`--update-baseline` 成功恒 0） |
 | 1   | 有 error 级诊断                     |
-| 2   | 运行错误（配置非法 / oxlint 不可得 / 无可扫文件） |
+| 2   | 运行错误（配置/基线非法或缺失 / oxlint 不可得 / 无可扫文件 / 基线写入失败） |
 
 ## 配置
 
@@ -205,7 +206,8 @@ O1b 起过程内 taint 升级：字段/属性敏感 `(SymbolId, FieldPath)`（�
 ```
 lintsight <paths...> [--config <lintsight.config.json>] [--format json|text|sarif]
           [--output <file>] [--log-level debug|info|warn|error] [--concurrency <n>]
-          [--fix] [--no-cache]
+          [--fix] [--no-cache] [--baseline <file>] [--update-baseline <file>]
+          [--include-suppressed]
 
 lintsight migrate --from eslint [--config <eslint.config.js>]
           [--output <lintsight.config.json>] [--json]
@@ -219,6 +221,9 @@ lintsight migrate --from eslint [--config <eslint.config.js>]
 | `--no-cache`    | 关闭内容哈希缓存（冷扫）                                                                      |
 | `--config`      | 显式指定 lintsight.config.json；`migrate` 下指定 eslint 配置文件                              |
 | `--concurrency` | 引擎文件级并行线程数（正整数，缺省全核）；非法值 exit 2                                                   |
+| `--baseline`    | 读取 baseline 文件（v1 / fingerprintVersion "2"），只输出新增问题；缺失/损坏/旧指纹版本 exit 2                       |
+| `--update-baseline` | 扫描后把当前全部诊断原子写入 baseline 文件（exit 0 + stderr 提示；写失败 exit 2）                          |
+| `--include-suppressed` | 配合 baseline 输出全部诊断，带 `baselineStatus: "new" \| "existing"`；existing 映射 SARIF `suppressions` |
 
 环境变量：`OXLINT_BIN` 显式指定 oxlint 可执行文件；`OXLINT_ENGINE_BIN` 显式指定深度引擎二进制（CI 镜像 / 平台分发场景）。
 
@@ -290,7 +295,7 @@ bun run bench           # hyperfine 万行基准：<10s 硬门禁 + 引擎/端�
 
 ```bash
 bun install
-bun run test          # 全部 Bun 测试（自动构建规则集产物；当前 229 用例）
+bun run test          # 全部 Bun 测试（自动构建规则集产物；当前 239 用例）
 bun run lint          # dev-lint（0 警告基线）
 bun run format        # oxfmt
 bun run test:rust     # Rust 引擎测试（当前 109 用例）
@@ -348,7 +353,8 @@ bun run robustness:smoke  # O5 固定种子全链路健壮性 smoke
 - **M2（Rust 深度引擎）**：已完成——sidecar 协议、CFG taint 引擎、7 条 taint 规则 + `no-eval` + 3 条治理规则（共 11 条引擎规则）、双报消解、SARIF、rayon 并行（当前基准 1.46M LOC/s）；M2.7 精度批次（测试文件豁免 -89% 凭证噪音、taint 边界补齐、消解对扩充、架构能力 3 项）收官；O1a 绑定感知 + O1b 字段/局部函数/JSX 增强已落地。
 - **M3（最小收口）**：已完成——SARIF 消费面补强（codeFlows / relatedLocations / partialFingerprints）、GitLab/GitHub CI 集成样例与二进制分发说明、juice-shop 召回率 17/26（静态可对照面 65%）；2026-12-28 Review 修复（缓存正确性、错误路径 exit 2、子进程超时、协议校验、跨平台路径、clippy/文档门禁，见 [review-remediation-v0.1.md](docs/review-remediation-v0.1.md)）。
 - **后续增强（2026-12-29）**：引擎 `--concurrency` 参数、`lintsight migrate --from eslint` v0、Rust 引擎按 `rules/` / `taint/` / `analysis/` 模块化拆分；后续路线见 [docs/upgrade/README.md](docs/upgrade/README.md)（O1\~O8 计划，平台向能力仅参考 backlog）。
-- **远期占位（不排期）**：L4 跨过程调用图与跨文件 taint、type-aware taint 增强、LSP/IDE 集成 alpha、高级 fixer 策略、平台化闭环、基线抑制与平台对接协议。
+- **O2（已完成，2026-12-30）**：本地 baseline 过滤（`lintsight --baseline` / `--update-baseline` / `--include-suppressed`；契约 v4 + `report-v4.json`；平台抑制同步仍为消费方 backlog）。
+- **远期占位（不排期）**：L4 跨过程调用图与跨文件 taint（O1c 推进中）、type-aware taint 增强、LSP/IDE 集成 alpha、高级 fixer 策略、平台化闭环、平台基线同步协议。
 
 ## License
 

@@ -2,7 +2,7 @@
 
 > 优先级：P1（按需；本地 CLI 能力） · 预估：4~7 人日（仅本地部分） · 依赖：O4（指纹 v2 口径）
 > **范围说明（2026-12-29）**：本文件中的「平台对接协议 / 抑制同步 / AI 研判字段」属于平台侧消费集成，**不计入引擎工作计划**（见 `AGENTS.md` / `README.md`「范围边界」）；引擎侧只评估本地 baseline 文件过滤这一可选 CLI 能力，平台协议同步留作消费方 backlog。
-> 现状：无 baseline/suppression；`lintsight-diagnostic` 已产出 fingerprint，SARIF 写 `partialFingerprints`；缓存不是抑制机制。
+> 现状：✅ **本地引擎部分已完成（2026-12-30）**——设计决议见 [docs/design/baseline-v0.1.md](../design/baseline-v0.1.md)，参考协议草案见 [docs/design/platform-protocol-v0.1.md](../design/platform-protocol-v0.1.md)；契约 v4 + golden `report-v4.json`；平台抑制同步/协议评审仍属消费方 backlog。
 
 ## 1. 目标
 
@@ -31,7 +31,7 @@
 }
 ```
 
-**匹配口径**：只按 `fingerprint` 精确匹配（O4 稳定指纹 v2）；`file/line` 仅用于报告和人工审阅。fingerprint v1 的旧 baseline 以 `--migrate-baseline` 一次性转换或在 CI 中提示重建。
+**匹配口径**：只按 `fingerprint` 精确匹配（O4 稳定指纹 v2）；`file/line` 仅用于报告和人工审阅。fingerprint v1 的旧 baseline 以 `--migrate-baseline` 一次性转换或在 CI 中提示重建（实现决议：本仓不实现 `--migrate-baseline`，加载 v1 指纹基线直接报错并提示 `--update-baseline` 重建）。
 
 ### 2.2 CLI 与退出码
 
@@ -54,29 +54,29 @@
 
 ## 3. 工作分解
 
-- [ ] **设计评审**：确认 baseline 格式、默认输出/退出码语义、是否新增 contractVersion；产出 `docs/design/baseline-v0.1.md` 与 `docs/design/platform-protocol-v0.1.md`。
-- [ ] **core 模块**：新增 `packages/lintsight-cli/src/baseline.ts`
-  - `loadBaseline(path)`（JSON 校验 + 版本检查，错误信息带字段路径）
-  - `matchBaseline(diagnostics, baseline)` → `{ newDiagnostics, existingDiagnostics }`（纯函数，按 fingerprint）
-  - `writeBaseline(path, diagnostics, meta)`（原子写：临时文件 + rename，失败 exit 2）
-  - 处理重复 fingerprint：去重并保留首次 note/line。
-- [ ] **pipeline 集成**：`packages/lintsight-cli/src/pipeline.ts`
-  - `PipelineOptions` 增 `baseline?: string` / `updateBaseline?: string` / `includeSuppressed?: boolean`
-  - 在 `suppressSuperseded` + 排序之后、summary/exit code 之前执行匹配（缓存保留原始诊断，避免 baseline 状态进缓存键）；
-  - `--update-baseline` 时跳过退出码 1（建基线不应让首次接入的 CI 红？——需评审确认，默认退出 0 + 提示）。
-- [ ] **CLI**：`cli.ts` 参数解析 + usage；`--baseline`/`--update-baseline` 与 `--output` 可同时使用；错误路径 exit 2。
-- [ ] **报告器**：`packages/lintsight-diagnostic` 类型扩展（`baselineStatus?`）与 formatter（text summary/JSON）；SARIF `properties.baseline` 或 `suppressions` 字段按 SARIF 规范评审（SARIF 有 `suppressions` 标准字段，优先使用）。
-- [ ] **平台协议评审**：与平台团队过一遍字段清单，记录决议与开放问题；未评审前标注「草案」。
-- [ ] **测试**：
-  - 单测：baseline 读/写/匹配、损坏文件、重复项、`--include-suppressed`、`--update-baseline`；
-  - 集成：临时项目首扫有 2 个 error → `--update-baseline`；二扫 0 退出（exit 0）；新增 1 个 error → exit 1 且仅输出新增；
-  - 指纹漂移集成：依赖 O4 的「上移行号不改基线」用例；
-  - golden 报告更新（若字段变更，新建 `report-v3.json` 并评审 diff）。
-- **验收标准**：
+- [x] **设计评审**：确认 baseline 格式 v1/`fingerprintVersion: "2"`、只按 `fingerprintV2` 匹配、默认只输出新增、`--include-suppressed` 输出全部并标注 `baselineStatus`、`--update-baseline` exit 0 + 提示、契约升 `4`；产出 `docs/design/baseline-v0.1.md` 与参考草案 `docs/design/platform-protocol-v0.1.md`（平台协议评审标注草案，留消费方另行评审）。
+- [x] **core 模块**：`packages/lintsight-cli/src/baseline.ts`
+  - `parseBaseline` / `loadBaseline(path)`（JSON 校验 + 版本/旧指纹提示，错误信息带字段路径）；
+  - `matchBaseline(diagnostics, baseline)` → `{ newDiagnostics, existingDiagnostics, existingFingerprints }`（纯函数，仅按 `fingerprintV2`）；
+  - `writeBaseline(path, diagnostics, meta)`（按指纹排序、去重、原子写临时文件+rename，返回 entries 数；失败由 pipeline 收敛 exit 2）；
+  - 重复 fingerprint 去重保留首次 note/line。
+- [x] **pipeline 集成**：`packages/lintsight-cli/src/pipeline.ts`
+  - `PipelineOptions` 增 `baseline?: string` / `updateBaseline?: string` / `includeSuppressed?: boolean`；baseline 在扫描前加载校验（缺失/损坏 exit 2）；
+  - 在 `suppressSuperseded` + 排序之后、summary/exit code 之前分类；缓存保留原始诊断，baseline 状态不进缓存键/条目（`ENTRY_VERSION=4` + `contract@4` 盐）；
+  - `--update-baseline` 写全部诊断后 exit 0 + CLI stderr 提示；exit code 只按 new error。
+- [x] **CLI**：`cli.ts` 参数解析 + usage；`--baseline`/`--update-baseline` 缺参 exit 2；与 `--output` 可同时使用。
+- [x] **报告器**：`CONTRACT_VERSION='4'`；`LintsightDiagnostic.baselineStatus?`；summary 新增 `newError/newWarning/baselineSuppressed`；text 有抑制时追加 `N baseline-suppressed`；SARIF `properties.baselineStatus` + existing 用标准 `suppressions`（external/accepted）并通过官方 schema 校验。
+- [ ] **平台协议评审**：`platform-protocol-v0.1.md` 作为参考草案（引擎范围外，消费方评审后另行推进）。
+- [x] **测试**：
+  - 单测：`baseline.test.ts` 覆盖读/写/匹配、损坏/缺失/旧指纹版本、重复项、`--include-suppressed`、`--update-baseline`、缓存独立性、CLI 参数/提示；
+  - 集成：临时项目建基线 exit 0 → 二扫 exit 0 → 新增 error exit 1 且仅输出新增；
+  - 指纹漂移集成：诊断上方插 5 行仍命中 v2 基线 exit 0；
+  - golden 报告更新：契约 v4 新建 `report-v4.json`（移除 v3，diff 仅契约/summary 字段）。
+- **验收标准（引擎本地部分已达成）**：
   - 旧项目首扫建基线 → 二扫 exit 0、报告新增为 0；
   - 修改代码引入新真缺陷 → exit 1，只报新增；
   - baseline 缺失/非法 → exit 2 且错误可操作；
-  - 平台协议评审有会议记录/决议；
+  - 平台协议评审为消费方 backlog（草案已留档）；
   - 全量门禁绿（`bun run test` / lint / format / rust / corpus 不漂移）。
 
 ## 4. 风险与边界

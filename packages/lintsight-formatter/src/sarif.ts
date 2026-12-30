@@ -64,6 +64,12 @@ interface SarifResult {
     }[]
   }[]
   partialFingerprints?: Record<string, string>
+  properties?: Record<string, unknown>
+  suppressions?: {
+    kind: 'external'
+    status: 'accepted'
+    justification: string
+  }[]
 }
 
 function toLevel(severity: string): 'error' | 'warning' | 'note' {
@@ -167,6 +173,24 @@ export function formatSarif(
                 ? { lintsightFingerprintV2: d.fingerprintV2 }
                 : {})
             }
+          }
+        : {}),
+      // O2 baseline：SARIF 标准 suppressions（existing = 已接受外部抑制）；
+      // properties.baselineStatus 保留显式分类（new/existing）
+      ...(d.baselineStatus
+        ? {
+            properties: { baselineStatus: d.baselineStatus },
+            ...(d.baselineStatus === 'existing'
+              ? {
+                  suppressions: [
+                    {
+                      kind: 'external' as const,
+                      status: 'accepted' as const,
+                      justification: 'matched lintsight baseline'
+                    }
+                  ]
+                }
+              : {})
           }
         : {})
     }

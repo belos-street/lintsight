@@ -35,7 +35,7 @@ describe('O4 指纹 v2 稳定性（pipeline 端到端）', () => {
       (d) => d.ruleId === 'eslint/no-var' && d.file === 'a.ts'
     )
     expect(d1).toBeDefined()
-    expect(d1!.contractVersion).toBe('3')
+    expect(d1!.contractVersion).toBe('4')
     expect(d1!.fingerprintVersion).toBe('2')
     expect(d1!.fingerprintV2).toMatch(/^[0-9a-f]{64}$/)
 
@@ -94,7 +94,7 @@ describe('O4 指纹 v2 稳定性（pipeline 端到端）', () => {
     expect(
       r2.report?.diagnostics.every(
         (d) =>
-          d.contractVersion === '3' &&
+          d.contractVersion === '4' &&
           d.fingerprintVersion === '2' &&
           /^[0-9a-f]{64}$/.test(d.fingerprintV2)
       )

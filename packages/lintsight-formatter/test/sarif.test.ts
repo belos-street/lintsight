@@ -8,12 +8,19 @@ import { formatSarif, toArtifactUri, type SarifRuleMeta } from '../src/sarif'
 import { assertValidSarif, parseValidSarif } from './sarif-schema'
 
 const report = {
-  contractVersion: '3',
+  contractVersion: '4',
   files: 2,
-  summary: { error: 1, warning: 1, info: 1 },
+  summary: {
+    error: 1,
+    warning: 1,
+    info: 1,
+    newError: 1,
+    newWarning: 1,
+    baselineSuppressed: 0
+  },
   diagnostics: [
     {
-      contractVersion: '3',
+      contractVersion: '4',
       ruleId: 'lintsight-engine/no-path-traversal',
       severity: 'error',
       message:
@@ -42,7 +49,7 @@ const report = {
       ]
     },
     {
-      contractVersion: '3',
+      contractVersion: '4',
       ruleId: 'lintsight/no-sync-io-in-async',
       severity: 'warning',
       message: 'sync io in async',
@@ -54,7 +61,7 @@ const report = {
       owner: 'lintsight-js' as const
     },
     {
-      contractVersion: '3',
+      contractVersion: '4',
       ruleId: 'typescript/tsconfig-error',
       severity: 'info',
       message: "Option 'baseUrl' is deprecated.",
@@ -287,9 +294,16 @@ describe('O3 SARIF 官方 schema 合规与 URI 编码', () => {
 
   test('空诊断报告通过官方 schema（rules/results 为空数组）', () => {
     const emptyReport = {
-      contractVersion: '3',
+      contractVersion: '4',
       files: 0,
-      summary: { error: 0, warning: 0, info: 0 },
+      summary: {
+        error: 0,
+        warning: 0,
+        info: 0,
+        newError: 0,
+        newWarning: 0,
+        baselineSuppressed: 0
+      },
       diagnostics: []
     }
     const sarif = parseValidSarif(formatSarif(emptyReport)) as any
@@ -300,9 +314,16 @@ describe('O3 SARIF 官方 schema 合规与 URI 编码', () => {
 
   test('0 行列坐标夹取后通过官方 schema（含事件位置）', () => {
     const zeroReport = {
-      contractVersion: '3',
+      contractVersion: '4',
       files: 1,
-      summary: { error: 1, warning: 0, info: 0 },
+      summary: {
+        error: 1,
+        warning: 0,
+        info: 0,
+        newError: 1,
+        newWarning: 0,
+        baselineSuppressed: 0
+      },
       diagnostics: [
         {
           ...report.diagnostics[0],
@@ -412,6 +433,34 @@ describe('O3 SARIF 官方 schema 合规与 URI 编码', () => {
         ]
       })
     )
+  })
+
+  test('O2 baselineStatus → properties + existing → SARIF suppressions（schema 合规）', () => {
+    const baselineReport = {
+      ...report,
+      diagnostics: [
+        {
+          ...report.diagnostics[1],
+          baselineStatus: 'new' as const
+        },
+        {
+          ...report.diagnostics[2],
+          baselineStatus: 'existing' as const
+        }
+      ]
+    }
+    const sarif = parseValidSarif(formatSarif(baselineReport)) as any
+    const [newResult, existingResult] = sarif.runs[0].results
+    expect(newResult.properties).toEqual({ baselineStatus: 'new' })
+    expect(newResult.suppressions).toBeUndefined()
+    expect(existingResult.properties).toEqual({ baselineStatus: 'existing' })
+    expect(existingResult.suppressions).toEqual([
+      {
+        kind: 'external',
+        status: 'accepted',
+        justification: 'matched lintsight baseline'
+      }
+    ])
   })
 
   test('校验失败输出 instancePath + message（诊断可定位）', () => {
