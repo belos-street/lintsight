@@ -4,6 +4,7 @@
  */
 import { afterAll, describe, expect, test } from 'bun:test'
 import { rm } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import {
   createIgnoreMatcher,
   effectiveIgnorePatterns,
@@ -14,7 +15,7 @@ import {
   translate
 } from '../src/index'
 
-const PROJECT_ROOT = new URL('../../../', import.meta.url).pathname
+const PROJECT_ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 
 afterAll(async () => {
   await rm(`${PROJECT_ROOT}.lintsight-cache/config-bridge-test`, {
@@ -127,6 +128,16 @@ describe('arch 配置校验（T2.4）', () => {
     expect(missing.ok).toBeTrue()
     expect(missing.config!.arch!.importCycles).toBeUndefined()
     expect(missing.config!.arch!.enforceExports).toBeUndefined()
+  })
+
+  test('O7 useGitignore 校验：布尔透传 / 非布尔报错 / 缺省 true', () => {
+    expect(parseConfig('{ "useGitignore": false }').config!.useGitignore).toBe(
+      false
+    )
+    expect(parseConfig('{ "rules": {} }').config!.useGitignore).toBeUndefined()
+    const bad = parseConfig('{ "useGitignore": "no" }')
+    expect(bad.ok).toBeFalse()
+    expect(bad.errors[0]).toContain('useGitignore')
   })
 
   test('typeAware 校验（T2.5 剩余项）：布尔合法 / 非布尔报错 / 缺省 undefined', () => {

@@ -12,8 +12,8 @@ import { runMigrateCommand } from './migrate'
 
 const args = process.argv.slice(2)
 
-const usage = `lintsight v${pkg.version} — usage: lintsight <paths...> [--config <lintsight.config.json>] [--format json|text|sarif] [--output <file>] [--log-level debug|info|warn|error] [--concurrency <n>] [--fix] [--no-cache] [--baseline <file>] [--update-baseline <file>] [--include-suppressed]
-       lintsight migrate --from eslint [--config <eslint.config.js>] [--output <lintsight.config.json>] [--json]`
+const usage = `lintsight v${pkg.version} — usage: lintsight <paths...> [--config <lintsight.config.json>] [--format json|text|sarif] [--output <file>] [--log-level debug|info|warn|error] [--concurrency <n>] [--fix] [--no-cache] [--no-gitignore] [--baseline <file>] [--update-baseline <file>] [--include-suppressed] [--stats-json <file>]
+       lintsight migrate --from eslint [--config <eslint.config.js>] [--output <lintsight.config.json>] [--json] [--mapping-report]`
 
 function readOption(name: string): string | undefined {
   const i = args.indexOf(name)
@@ -52,7 +52,8 @@ const optionNames = [
   '--output',
   '--concurrency',
   '--baseline',
-  '--update-baseline'
+  '--update-baseline',
+  '--stats-json'
 ]
 const paths = args.filter(
   (a, i) => !a.startsWith('-') && !optionNames.includes(args[i - 1]) // 前一个是选项名 → 当前是选项值
@@ -81,6 +82,7 @@ function readRequiredPathOption(name: string): string | undefined {
 
 const baseline = readRequiredPathOption('--baseline')
 const updateBaseline = readRequiredPathOption('--update-baseline')
+const statsJson = readRequiredPathOption('--stats-json')
 
 if (paths.length === 0) {
   console.error(usage)
@@ -96,13 +98,32 @@ const result = await runPipeline(paths, {
   concurrency,
   baseline,
   updateBaseline,
-  includeSuppressed: args.includes('--include-suppressed')
+  includeSuppressed: args.includes('--include-suppressed'),
+  useGitignore: args.includes('--no-gitignore') ? false : undefined
 })
 if (result.error) logger.error(result.error)
 if (result.baseline?.updated) {
   console.error(
     `[lintsight] baseline written: ${result.baseline.path} (${result.baseline.entries} entries)`
   )
+}
+if (result.stats) {
+  if (statsJson) {
+    try {
+      await Bun.write(
+        path.resolve(statsJson),
+        `${JSON.stringify(result.stats, null, 2)}\n`
+      )
+    } catch (e) {
+      logger.error(
+        `stats write failed: ${path.resolve(statsJson)}: ${e instanceof Error ? e.message : String(e)}`
+      )
+      process.exit(2)
+    }
+  }
+  if (process.env.LINTSIGHT_STATS === '1' && !statsJson) {
+    console.error(`[lintsight:stats] ${JSON.stringify(result.stats)}`)
+  }
 }
 if (result.report) {
   // SARIF 规则目录：注册表 → SarifRuleMeta（helpUri 仅自有规则给规则面锚点；

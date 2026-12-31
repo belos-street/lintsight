@@ -17,6 +17,7 @@
     "format:check": "oxfmt --check packages plugins",
     "build:rules": "bun run scripts/build-rules.ts",
     "build:binary": "cargo build --release --manifest-path crates/lintsight-engine/Cargo.toml && bun build --compile packages/lintsight-cli/src/cli.ts --outfile dist/lintsight",
+    "release:artifacts": "bun run scripts/release-artifacts.ts",
     "bench": "bun run scripts/bench.ts",
     "bench:save": "bun run scripts/bench.ts --save",
     "robustness:smoke": "bun run scripts/robustness-smoke.ts",

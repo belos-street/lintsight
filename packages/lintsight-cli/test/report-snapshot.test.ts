@@ -5,11 +5,14 @@
  */
 import { describe, expect, test } from 'bun:test'
 import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { runPipeline } from '../src/pipeline'
 import { formatJson } from '@lintsight/formatter'
 
-const PROJECT_ROOT = new URL('../../../', import.meta.url).pathname
-const GOLDEN = new URL('./__golden__/report-v5.json', import.meta.url).pathname
+const PROJECT_ROOT = fileURLToPath(new URL('../../../', import.meta.url))
+const GOLDEN = fileURLToPath(
+  new URL('./__golden__/report-v5.json', import.meta.url)
+)
 
 describe('JSON 报告 golden（contractVersion=5，O2 baseline 字段 + O4 双指纹）', () => {
   test('fixtures 全量扫描报告', async () => {

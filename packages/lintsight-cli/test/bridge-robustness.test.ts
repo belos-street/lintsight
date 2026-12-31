@@ -30,7 +30,9 @@ function setEnv(name: string, value: string | undefined): () => void {
   }
 }
 
-describe('R3 子进程超时', () => {
+const POSIX_ONLY = process.platform === 'win32'
+
+describe.skipIf(POSIX_ONLY)('R3 子进程超时', () => {
   test('runEngine：假引擎睡眠 → 超时后降级返回（不无限等待）', async () => {
     const bin = await script('sleep-engine.sh', '#!/bin/sh\nsleep 5\n')
     const restore = setEnv('OXLINT_ENGINE_BIN', bin)
@@ -61,7 +63,7 @@ describe('R3 子进程超时', () => {
   })
 })
 
-describe('R3 引擎协议结构校验', () => {
+describe.skipIf(POSIX_ONLY)('R3 引擎协议结构校验', () => {
   const summary = JSON.stringify({
     type: 'summary',
     version: 'test',

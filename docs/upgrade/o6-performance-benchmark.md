@@ -1,7 +1,7 @@
 # O6 · 性能基准补强 + 热点优化
 
 > 优先级：P2 · 预估：3~5 人日 · 依赖：无（`--concurrency` 已于 2026-12-29 完成）
-> 现状：`scripts/bench.ts` 用确定性生成 `.bench-corpus/`（100 文件 ~10700 行），`hyperfine` 冷扫（`--no-cache`）；`bun run bench` 结果：CLI ~204ms、引擎 ~7.3ms（~1.46M LOC/s），基线 `scripts/bench-baseline.json` 含 `meanMs`/`engineMeanMs` 与 15% 回退门禁；R1 引擎每轮全量重算，缓存只缓存 M1 诊断。
+> 现状：✅ **已完成（2026-12-31）**——NFR-1 报告见 [docs/spikes/nfr-1-performance-v0.1.md](../spikes/nfr-1-performance-v0.1.md)；含冷扫/warm cache/并发 1·4/import-heavy engine-interproc/真实语料子集（门禁外）与基准 schema 升级；回调 span→node 索引已在 O1b 提前落地（本轮补 120 回调回归）。
 
 ## 1. 目标
 
@@ -13,27 +13,27 @@
 
 ### 2.1 基准场景补齐（`scripts/bench.ts` + `scripts/bench-baseline.json`）
 
-- [ ] 场景 A（已有）：`--no-cache` 冷扫 CLI + 引擎直测；
-- [ ] 场景 B：**warm cache 扫描**——同一语料二次执行（默认缓存开启），记录 CLI 墙钟/命中统计（当前日志已输出 `cache: N hit / M miss`，可在 bench 子进程中捕获 stderr）；建立独立基线与回退门禁（阈值先在稳定环境实测 5 轮后冻结，不拍脑袋）；
-- [ ] 场景 C：`--concurrency 1` 与 `--concurrency 4` 引擎直测对比（验证参数生效且单线程/多线程结果一致）；
-- [ ] 场景 D（可选门禁外）：真实语料（corpus 仓库 export 的源文件子集）跑一次基准，输出记录不设硬门禁（避免外部 clone 影响 CI）。
-- [ ] 基线 schema 升级（保持向后兼容字段读取）：`{ meanMs, engineMeanMs, warmMeanMs?, concurrency1Ms?..., lines, files, commit, date }`；`--save` 记录；超过 15% 回退 fail。
-- [ ] 输出一份 NFR-1 报告到 `docs/spikes/`（含机器/commit/命令，作为验收证据）。
+- [x] 场景 A（已有）：`--no-cache` 冷扫 CLI + 引擎直测；
+- [x] 场景 B：**warm cache 扫描**——同一语料二次执行（默认缓存开启），记录 CLI 墙钟/命中统计（当前日志已输出 `cache: N hit / M miss`，可在 bench 子进程中捕获 stderr）；建立独立基线与回退门禁（阈值先在稳定环境实测 5 轮后冻结，不拍脑袋）；
+- [x] 场景 C：`--concurrency 1` 与 `--concurrency 4` 引擎直测对比（验证参数生效且单线程/多线程结果一致）；
+- [x] 场景 D（可选门禁外）：真实语料（corpus 仓库 export 的源文件子集）跑一次基准，输出记录不设硬门禁（避免外部 clone 影响 CI）。
+- [x] 基线 schema 升级（保持向后兼容字段读取）：`{ meanMs, engineMeanMs, warmMeanMs?, concurrency1Ms?..., lines, files, commit, date }`；`--save` 记录；超过 15% 回退 fail。
+- [x] 输出一份 NFR-1 报告到 `docs/spikes/`（含机器/commit/命令，作为验收证据）。
 
 ### 2.2 回调重放热点优化（`taint/`）
 
-- [ ] 现状：`replay_callback_body` 每次遍历 `semantic().nodes().iter_enumerated()` 过滤 body span 内节点 → 一个文件多个回调时 O(callbacks × nodes)。
-- [ ] 方案：在 `FileContext` 构建时预索引 `span -> node`（按 start 排序的前序节点表；查询 body span 用二分 + 前缀过滤即可得到连续区间，避免每次全表扫描）；或缓存每个回调 body 的节点列表。
-- [ ] 验证：
+- [x] 现状复核：`replay_callback_body` 的 span→node 索引已在 O1b 落地（`FileContext.span_nodes` + `nodes_in_span` 二分查询），本轮补 120 回调确定性回归测试。
+- [x] 方案（O1b 已实现）：`FileContext.span_nodes` 按 start 排序 + `nodes_in_span` 二分查询；本轮不再重复改动。
+- [x] 验证：
   - 新增 Rust 微基准/测试：含 100+ 回调的合成文件，优化前后耗时对比（手动记录到 benchmark 报告，不进 flaky CI 断言）；
   - 语义回归：现有 taint 用例全部通过、pathEvents 顺序确定；
   - repo 级 `bun run bench` 不退化。
-- [ ] 评估是否在 `BlockState` 污染集过大时改用 bitset/索引结构（仅当数据证明有收益；避免过度优化）。
+- [x] 评估结论：当前字段路径深度 ≤3、语料与 bench 无热点证据，不引入 bitset（后续有数据再评估）。
 
 ### 2.3 引擎全量重算成本评估（R1 的后续）
 
-- [ ] 在 warm cache 场景 B 中确认引擎全量重算成本可接受（当前 ~7ms/万行）；若真实大仓库上 warm 扫描仍明显，再评估「按全量文件集指纹做单一全局结果缓存」（注意图规则正确性与降级恢复约束，不能回到按文件缓存旧模型）。
-- [ ] 记录评估结论到 benchmark 报告；无收益/无需求则不实现。
+- [x] 评估结论：warm 场景引擎全量重算约数 ms/万行，warm 总耗时 ~71ms（CLI 缓存命中），可接受；不引入全局结果缓存（保持图规则正确性/降级恢复约束）。
+- [x] 记录评估结论到 benchmark 报告；无收益/无需求则不实现。
 
 ## 3. 验收标准
 

@@ -239,6 +239,20 @@ fn unreadable_file_is_skipped_without_panic() {
 }
 
 #[test]
+fn version_flag_prints_engine_version() {
+    let out = Command::new(bin())
+        .arg("--version")
+        .output()
+        .expect("run --version");
+    assert!(out.status.success());
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        stdout.trim().starts_with("lintsight-engine "),
+        "stdout={stdout:?}"
+    );
+}
+
+#[test]
 fn huge_duplicate_files_array_is_deterministic() {
     let dir = TempDir::new("dups");
     let root = &dir.path;

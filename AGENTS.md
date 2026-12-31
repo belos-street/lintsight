@@ -69,7 +69,7 @@ lintsight/
 bun install                 # 安装（bun.lock 提交，禁 npm/pnpm/yarn）
 bun run test                # 全部 Bun 测试（先自动构建规则集产物；⚠️ 用 bun run test 而非裸 bun test——后者会扫到 corpus/ 里第三方库的测试）
 bun run cli -- <paths>      # 扫描（exit: 0 无 error / 1 有 error / 2 运行错误）
-bun run cli -- migrate --from eslint [--config <file>] [--output <lintsight.config.json>]  # ESLint 配置迁移报告（v0）
+bun run cli -- migrate --from eslint [--config <file>] [--output <lintsight.config.json>] [--mapping-report]  # ESLint 配置迁移报告（v1）
 bun run lint                # dev-lint（按目录收窄到 packages+plugins，勿全仓扫——fixtures 是故意的坏代码）
 bun run lint:fix
 bun run format              # oxfmt（fixtures 已排除）
@@ -119,6 +119,9 @@ bun run corpus:check        # 语料库基线：全量扫描 + 双报率 0 断�
 | [docs/design/baseline-v0.1.md](docs/design/baseline-v0.1.md) | O2 本地 baseline 过滤（格式/CLI/缓存/SARIF 抑制；实现时契约 v4，O1c 后当前 v5） |
 | [docs/design/platform-protocol-v0.1.md](docs/design/platform-protocol-v0.1.md) | 平台对接协议参考草案（消费方 backlog） |
 | [docs/design/design-m4-v0.1.md](docs/design/design-m4-v0.1.md) | O1c/M4 跨过程跨文件 taint（摘要不动点/0-CFA/契约 v5 PathEvent.file） |
+| [docs/design/scan-scope-v0.1.md](docs/design/scan-scope-v0.1.md) | O7 扫描面治理（`.gitignore` 语义/优先级/目录剪枝/外部路径/去重/symlink） |
+| [docs/release-runbook.md](docs/release-runbook.md) | O8 发布产物命名/构建/校验/下载验收 runbook |
+| [docs/spikes/nfr-1-performance-v0.1.md](docs/spikes/nfr-1-performance-v0.1.md) | O6 NFR-1 性能报告（冷扫/warm/并发/import-heavy/真实子集/回调索引） |
 | [docs/spikes/vertical-slice-m1.md](docs/spikes/vertical-slice-m1.md) | 竖切验证报告（技术可行性实证 + oxlint 行为实测） |
 | [docs/spikes/oxc-crate-poc.md](docs/spikes/oxc-crate-poc.md) | spike ①：oxc crate 直连 PoC（M2 路线验证，性能/内存/CFG 实测） |
 | [docs/spikes/tsgolint-spike3.md](docs/spikes/tsgolint-spike3.md) | spike ③：tsgolint 类型感知实测（跑通性/兼容坑/no-misused-promises/sourceCode 能力） |

@@ -18,6 +18,7 @@ import type { PathEvent } from '@lintsight/diagnostic'
 import { registry } from '@lintsight/diagnostic/registry'
 import type { Logger } from '@lintsight/shared'
 import { DEFAULT_PROCESS_TIMEOUT_MS, killProcessTree } from './oxlint-bridge'
+import { binaryCandidates } from './platform'
 
 /** tsconfig paths 映射（FR-304 别名兜底）：pattern/targets 均为相对 root 的 POSIX 路径，
  * 保留 `*` 通配；`dir` = 拥有该 tsconfig 的目录（"" = 根），引擎按 importer 的
@@ -201,6 +202,8 @@ export interface EngineRunResult {
   diagnostics: EngineDiagnostic[] | null
   /** true = 引擎曾可用但本次失败（fail-open 降级） */
   degraded: boolean
+  /** O8：引擎 summary.files（实际分析文件数；协议无该字段时省略） */
+  scannedFiles?: number
 }
 
 /** opt-in 引擎规则（配置/包表驱动才注册，summary 缺席是正常形态）——
@@ -228,7 +231,7 @@ export function missingEngineRules(reported: readonly string[]): string[] {
 
 export function resolveEngineBin(cwd: string = process.cwd()): string | null {
   if (process.env.OXLINT_ENGINE_BIN) return process.env.OXLINT_ENGINE_BIN
-  const candidates = [
+  const bases = [
     path.join(cwd, 'node_modules/.bin/lintsight-engine'),
     fileURLToPath(
       new URL(
@@ -237,6 +240,7 @@ export function resolveEngineBin(cwd: string = process.cwd()): string | null {
       )
     )
   ]
+  const candidates = bases.flatMap((b) => binaryCandidates(b))
   for (const c of candidates) {
     if (existsSync(c)) return c
   }
@@ -414,6 +418,7 @@ export async function runEngine(
 
       const diagnostics: EngineDiagnostic[] = []
       let summary: { version?: string; rules: string[] } | null = null
+      let summaryFiles: number | undefined
       let summarySeen = false
       for (const rawLine of stdout.split('\n')) {
         // CRLF 兼容：去掉行尾 \r（JSON.parse 也容忍，但早裁更明确）
@@ -431,6 +436,13 @@ export async function runEngine(
         if (!parsed) return { diagnostics: null, degraded: true }
         if (parsed.kind === 'summary') {
           summary = { version: parsed.version, rules: parsed.rules }
+          if (
+            typeof obj === 'object' &&
+            obj !== null &&
+            typeof (obj as { files?: unknown }).files === 'number'
+          ) {
+            summaryFiles = (obj as { files: number }).files
+          }
           summarySeen = true
           continue
         }
@@ -448,7 +460,11 @@ export async function runEngine(
           )
         }
       }
-      return { diagnostics, degraded: false }
+      return {
+        diagnostics,
+        degraded: false,
+        ...(summaryFiles !== undefined ? { scannedFiles: summaryFiles } : {})
+      }
     } finally {
       clearTimeout(timer)
     }

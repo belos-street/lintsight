@@ -7,6 +7,7 @@ import { describe, expect, test } from 'bun:test'
 import { chmod, cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   expectedEngineRules,
   missingEngineRules,
@@ -17,7 +18,7 @@ import {
 } from '../src/engine-bridge'
 import { runPipeline } from '../src/pipeline'
 
-const PROJECT_ROOT = new URL('../../../', import.meta.url).pathname
+const PROJECT_ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 
 function setEngineBin(value: string | undefined): () => void {
   const prev = process.env.OXLINT_ENGINE_BIN
@@ -78,6 +79,7 @@ describe('engine-bridge: 二进制解析与降级', () => {
   })
 
   test('协议损坏（exit 0 但输出非 JSON）→ 降级', async () => {
+    if (process.platform === 'win32') return
     const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-engine-bad-'))
     const restore = setEngineBin(path.join(dir, 'fake-engine.sh'))
     try {
@@ -166,6 +168,7 @@ describe('engine-bridge: pipeline 集成（degraded 透传）', () => {
   })
 
   test('--concurrency 透传：引擎进程收到 --concurrency <n>', async () => {
+    if (process.platform === 'win32') return
     const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-engine-conc-'))
     const argsFile = path.join(dir, 'args.txt')
     const fake = path.join(dir, 'args-engine.sh')
@@ -192,6 +195,7 @@ printf '%s\\n' '{"type":"summary","version":"test","files":0,"rules":${rules}}'
   })
 
   test('R1 降级→恢复：缓存 M1 不得让引擎诊断永久缺失（文件内容不变重扫）', async () => {
+    if (process.platform === 'win32') return
     const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-engine-recover-'))
     const fake = path.join(dir, 'fake-engine.sh')
     const restore = setEngineBin(fake)
@@ -256,10 +260,12 @@ describe('engine-bridge: 双报消解集成（T2.5 supersedes）', () => {
         path.join(dir, '.oxlintrc.json'),
         JSON.stringify({
           jsPlugins: [
-            new URL(
-              '../../../plugins/lintsight-rules/index.js',
-              import.meta.url
-            ).pathname
+            fileURLToPath(
+              new URL(
+                '../../../plugins/lintsight-rules/index.js',
+                import.meta.url
+              )
+            )
           ],
           rules: { 'lintsight/no-non-literal-fs-filename': 'warn' }
         })

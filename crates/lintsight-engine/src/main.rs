@@ -72,6 +72,10 @@ fn parse_root_arg(args: &[String]) -> Result<Option<std::path::PathBuf>, String>
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("lintsight-engine {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     let concurrency = parse_concurrency(&args).unwrap_or_else(|e| protocol::fatal(&e));
     let root = parse_root_arg(&args)
         .unwrap_or_else(|e| protocol::fatal(&e))
@@ -118,8 +122,9 @@ fn main() {
             .files
             .par_iter()
             .map(|file| {
-                let abs = if file.starts_with('/') {
-                    std::path::PathBuf::from(file)
+                let file_path = std::path::Path::new(file);
+                let abs = if file_path.is_absolute() {
+                    file_path.to_path_buf()
                 } else {
                     root.join(file)
                 };
@@ -128,8 +133,8 @@ fn main() {
                 };
                 let rel = abs
                     .strip_prefix(&root)
-                    .map(|p| p.to_string_lossy().to_string())
-                    .unwrap_or_else(|_| file.clone());
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_else(|_| file.replace('\\', "/"));
                 let allocator = Allocator::default();
                 let out = analyze::analyze_file(
                     &allocator,

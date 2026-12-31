@@ -1,8 +1,12 @@
 {
-  "meanMs": 242,
-  "engineMeanMs": 13,
+  "meanMs": 201,
+  "engineMeanMs": 9,
+  "warmMeanMs": 73,
+  "concurrency1Ms": 21,
+  "concurrency4Ms": 11,
+  "engineInterprocMeanMs": 8,
   "lines": 10700,
   "files": 100,
-  "commit": "6683f92",
-  "date": "2026-12-29"
+  "commit": "b2ab9d2",
+  "date": "2026-12-31"
 }

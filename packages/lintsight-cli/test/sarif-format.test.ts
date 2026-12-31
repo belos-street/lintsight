@@ -3,10 +3,11 @@
  * 并锁定规则目录元数据（short/fullDescription、helpUri 百分号编码、properties.tags）。
  */
 import { describe, expect, test } from 'bun:test'
+import { fileURLToPath } from 'node:url'
 import { assertValidSarif } from '../../lintsight-formatter/test/sarif-schema'
 
-const CLI_PATH = new URL('../src/cli.ts', import.meta.url).pathname
-const PROJECT_ROOT = new URL('../../../', import.meta.url).pathname
+const CLI_PATH = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
+const PROJECT_ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 
 async function runCli(format: 'sarif' | 'json', target: string) {
   const proc = Bun.spawn(

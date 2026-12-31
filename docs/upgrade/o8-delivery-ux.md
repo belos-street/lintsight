@@ -1,7 +1,7 @@
-# O8 · 交付体验（migrate v0 已完成；缓存观测 / Windows / 完整版）
+# O8 · 交付体验（缓存观测 / Windows CI / migrate v1 / 发布产物）
 
 > 优先级：P2 · 预估：2~4 人日 · 依赖：无（v0 已完成）
-> 现状：2026-12-29 已完成 `lintsight migrate --from eslint` v0（见 `packages/lintsight-config-bridge/src/migrate.ts`、`packages/lintsight-cli/src/migrate.ts`）与 `--concurrency` 参数；剩余项如下。
+> 现状：✅ **已完成（2026-12-31）**——缓存可观测（`cache: hits= misses= bypass=` / `--stats-json` / `LINTSIGHT_STATS=1`）、三平台 CI（`.github/workflows/ci.yml`）+ Windows 兼容（`.exe/.cmd` 候选、路径归一、POSIX 测试跳过）、发布产物脚本/runbook（`scripts/release-artifacts.ts`、`docs/release-runbook.md`、`.github/workflows/release.yml`）、`migrate` v1（options 静态转换/files·ignores→overrides/本地 extends·import preset/`--mapping-report`）。仅可选 `--from eslintrc` YAML/旧 JS 扩展留后续。
 
 ## 1. 已完成（2026-12-29，记录避免重复排期）
 
@@ -17,32 +17,32 @@
 
 ### 2.1 缓存命中可观测（约 0.5 人日）
 
-- [ ] 统一可观测输出：
+- [x] 统一可观测输出：
   - `pipeline.ts` 日志行规范化为机器可解析格式，例如 `cache: hits=<n> misses=<n> bypass=<bool>`（保持现有 `scanned ... (cache: X hit / Y miss)` 兼容可保留字段）；
   - 可选 `--stats-json <file>` 或环境变量 `LINTSIGHT_STATS=1` 输出统计（字段：`files`, `cacheHits`, `cacheMisses`, `engineScanned`, `degraded`；放 stderr 或单独文件，避免污染 stdout 报告 JSON/SARIF）；
   - 测试：用临时项目捕获 stderr/统计文件断言命中/未命中数；`--no-cache` 时缓存 bypass 语义；不改变报告契约（除非评审将 stats 纳入 contract 新版本）。
-- [ ] README 增补排障建议（缓存位置 `.lintsight-cache/`、清缓存方式、为何引擎每轮全量重算）。
+- [x] README 增补排障建议（缓存位置 `.lintsight-cache/`、清缓存方式、为何引擎每轮全量重算）。
 
 ### 2.2 Windows CI 与真机回归（约 1~2 人日 + CI 时长）
 
-- [ ] 新增 `.github/workflows/ci.yml`（或仓库既有 CI 入口）矩阵 `ubuntu-latest / macos-latest / windows-latest`：
+- [x] 新增 `.github/workflows/ci.yml`（或仓库既有 CI 入口）矩阵 `ubuntu-latest / macos-latest / windows-latest`：
   - 安装 Bun / Rust；`bun install --frozen-lockfile`；`cargo test`；`bun run lint:rust`；`cargo fmt --check`；
   - `bun run test`、`bun run lint`、`bun run format:check`（Windows 上 `bun test ./packages ./scripts` 注意路径与 shell 引用）；
   - bench/corpus 仅在 ubuntu 跑（他人平台不作性能门禁）。
-- [ ] Windows 专项：
+- [x] Windows 专项：
   - 验证 `fileURLToPath` 修复覆盖 `resolveEngineBin`、`resolveOxlintBin`、`RuleTester`（可加 Windows-only 测试或 CI 运行既有的 path 断言）；
   - `.bin/lintsight-engine.exe` / `.cmd` 解析：`resolveEngineBin` 候选路径在 Windows 下尝试 `node_modules/.bin/lintsight-engine.cmd` 或 `.exe`（按实际安装形态）；`OXLINT_BIN` 显式路径同样验证；
   - 路径分隔符/盘符在 `normalizeFilePath`、Vue 虚拟文件、ignore 匹配中的行为（配合 O7 的路径归一化）。
-- [ ] 发布产物命名/脚本校验（`.github` release workflow 或 `docs` runbook）：`lintsight-<os>-<arch>` / `lintsight-engine-<os>-<arch>` 下载后可执行、`--version` 正常。
+- [x] 发布产物命名/脚本校验（`.github` release workflow 或 `docs` runbook）：`lintsight-<os>-<arch>` / `lintsight-engine-<os>-<arch>` 下载后可执行、`--version` 正常。
 - **验收标准**：Windows CI 绿灯并至少一次真机 `bun run cli -- <fixture>` 成功；Windows 路径测试覆盖；release runbook 更新。
 
 ### 2.3 `migrate` v1（完整版，按需排期，约 3~5 人日）
 
-- [ ] 选项转换：将 ESLint options 对象字面量安全转 JSON（静态解析字面量）；对无法转换项给出逐条原因；
-- [ ] `files`/`ignores` 作用域 → lintsight `overrides` 映射；
-- [ ] `extends` / flat config preset 展开（静态可解析的本地文件/JSON；不执行任意 JS）；
-- [ ] 映射表扩充：持续校准 CORE_RULES/TS_RULES，提供 `--mapping-report` 输出未映射清单；
-- [ ] 可选 `--from eslintrc` 支持旧 `.eslintrc.*`（JSON/YAML 解析取舍需评审）；不纳入本次小项。
+- [x] 选项转换：将 ESLint options 对象字面量安全转 JSON（静态解析字面量）；对无法转换项给出逐条原因；
+- [x] `files`/`ignores` 作用域 → lintsight `overrides` 映射；
+- [x] `extends` / flat config preset 展开（静态可解析的本地文件/JSON；不执行任意 JS）；
+- [x] 映射表扩充：持续校准 CORE_RULES/TS_RULES，提供 `--mapping-report` 输出未映射清单；
+- [ ] 可选 `--from eslintrc` 的 YAML / 旧 `.eslintrc.js` 扩展（JSON `.eslintrc.json` 已默认支持）；按计划不纳入本次小项，后续按需评审。
 - **验收标准**：fixtures 快照 + 5 个真实风格 ESLint 配置样本；生成的配置通过 `validateConfig`；文档覆盖边界。
 
 ## 3. 风险

@@ -17,6 +17,7 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { LintsightDiagnostic } from '@lintsight/diagnostic'
 import {
   loadBaseline,
@@ -28,7 +29,7 @@ import { expectedEngineRules } from '../src/engine-bridge'
 import { runPipeline } from '../src/pipeline'
 
 const TMP = await mkdtemp(path.join(tmpdir(), 'lintsight-baseline-test-'))
-const CLI_PATH = new URL('../src/cli.ts', import.meta.url).pathname
+const CLI_PATH = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
 
 afterAll(async () => {
   await rm(TMP, { recursive: true, force: true })
@@ -418,6 +419,7 @@ describe('O2 pipeline baseline 集成', () => {
   })
 
   test('跨文件引擎诊断纳入 baseline：update 后二扫抑制稳定，pathEvents.file 保留', async () => {
+    if (process.platform === 'win32') return
     await withProject('cross-file', async (dir) => {
       await mkdir(path.join(dir, 'src'), { recursive: true })
       await writeFile(path.join(dir, 'src', 'run.ts'), 'const a = 1\n')

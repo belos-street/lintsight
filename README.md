@@ -10,7 +10,7 @@
 
 - **双引擎，一份报告**：oxlint 内置规则面（865+）+ 自有规则 38 条（JS 轨道 27 + 引擎轨道 11），合并层按指纹去重、按 `supersedes` 消解同位置双报。
 - **污点分析带证据链**：引擎 taint 规则输出 `source → propagation → [sanitizer] → sink` 的 pathEvents 证据链，供消费方（平台/人工）研判与复核。
-- **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；6 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost，5586 文件）+ React/JSX 样本 2 文件（当前语料基线 5588 文件）作为语料库基线，诊断面漂移即评审信号；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
+- **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；6 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost）+ React/JSX 样本 2 文件（当前语料基线 5578 文件 / 3222 诊断）作为语料库基线，诊断面漂移即评审信号；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
 - **fail-open**：引擎二进制缺失或崩溃 → 自动降级纯 M1 扫描，绝不阻塞业务流水线。
 - **确定性输出**：诊断按 (file, offset, ruleId) 排序；契约 v5（O1c）提供双指纹：`fingerprint`（v1 兼容：span+message）与 **`fingerprintV2`**（上下文稳定：ruleId + file + 行文本归一化 hash + occurrence，对插行/无关编辑/message 变化稳定；SARIF 输出 `lintsightFingerprintV1`/`V2` 双键）；跨文件 taint `pathEvents[]` 事件带可选 `file`（省略=诊断同文件）。
 - **SARIF 2.1.0 合规**：输出通过官方 SARIF JSON Schema（draft-04）离线测试门禁；路径/`helpUri` 百分号编码；规则目录含 `shortDescription`/`fullDescription`/`defaultConfiguration`/`helpUri`/CWE `properties.tags`。
@@ -109,6 +109,8 @@ json 报告（`--format json` 默认输出）节选：
   "ignore": ["docs/assets/**", "src/generated/**"],
   // 疑似打包/压缩产物默认跳过（长行形态启发式）；false = 连产物一起扫
   "ignoreGenerated": true,
+  // O7：读取扫描树内 .gitignore（默认 true；false 或 CLI --no-gitignore 可关闭）
+  "useGitignore": true,
   // M2 架构规则（opt-in 能力见下）
   "arch": {
     "zones": [
@@ -131,7 +133,9 @@ json 报告（`--format json` 默认输出）节选：
 
 - **扫描面治理**（信噪比的前提）：
   - `ignore`：glob 相对**扫描根或项目根**匹配；无通配结尾的模式按目录名语义处理（`coverage` 亦排除 `coverage/**`）。模式不进 oxlint 配置——oxlint 的 `ignorePatterns` 严格相对其配置文件目录解析，而 lintsight 生成的配置在 `.lintsight-cache/` 下一层，故由 pipeline 侧统一过滤（含扫描外部目录的形态）。
+  - `.gitignore`（默认启用）：读取根及嵌套 `.gitignore`（`baseDir` 相对匹配）；支持 `#` 注释/`!` 取反/尾 `/` 仅目录/前导 `/` 锚定/`*`/`?`/`**`/`\` 转义；最后匹配胜出；忽略目录时直接剪枝不再进入。优先级：内置忽略 < `.gitignore` < config `ignore`；显式文件输入不受 ignore 影响；目录遍历不跟随 symlink。可用 `useGitignore: false` 或 `--no-gitignore` 关闭。详见 `docs/design/scan-scope-v0.1.md`。
   - 默认忽略：`node_modules` / `.git` / `.lintsight-cache` / `dist` / `build` / `out` / `coverage` / `.next` / `.nuxt` / `.output` / `.svelte-kit` / `.turbo` / `.parcel-cache` / `.vercel` 目录名，以及 `*.min.js` / `*.bundle.js` / `*.chunk.js` 等产物文件名。
+  - 外部扫描根：诊断 `file` 相对扫描根 POSIX（项目根内相对 cwd）；多输入/重叠目录按绝对路径去重。
   - `ignoreGenerated`（默认 true）：`.js/.mjs/.cjs` 文件若前 64KB 出现 ≥1500 字符长行（打包/压缩产物形态）则跳过，跳过清单以 warn 日志列出，置 false 可关闭。阈值经真实语料校准（手写长行文件最长 1316，真压缩产物最短 1685），`.ts/.tsx/.vue` 永不参与。
   - 被过滤后的候选文件数为 0 时以 exit 2 报错并在文案中给出过滤计数，不会静默空扫。
 - `zones` 文件按 `match` 首匹配归 zone，同 zone 互引恒允许；跨 zone 目标必须命中 `allow` glob。裸说明符走 tsconfig paths 别名兜底（支持嵌套 tsconfig / per-package paths，最近祖先语义）。
@@ -208,11 +212,11 @@ O1c 起跨文件/跨过程 taint：本地静态 import/require 的顶层导出�
 ```
 lintsight <paths...> [--config <lintsight.config.json>] [--format json|text|sarif]
           [--output <file>] [--log-level debug|info|warn|error] [--concurrency <n>]
-          [--fix] [--no-cache] [--baseline <file>] [--update-baseline <file>]
-          [--include-suppressed]
+          [--fix] [--no-cache] [--no-gitignore] [--baseline <file>] [--update-baseline <file>]
+          [--include-suppressed] [--stats-json <file>]
 
 lintsight migrate --from eslint [--config <eslint.config.js>]
-          [--output <lintsight.config.json>] [--json]
+          [--output <lintsight.config.json>] [--json] [--mapping-report]
 ```
 
 | 参数              | 说明                                                                                |
@@ -221,24 +225,34 @@ lintsight migrate --from eslint [--config <eslint.config.js>]
 | `--output`      | 报告写入文件（不污染 stdout）；`migrate` 下为初版 lintsight.config.json 输出路径                      |
 | `--fix`         | oxlint safe fix 就地改写；Vue 虚拟块行数不变时差量回写；自动绕过缓存                                      |
 | `--no-cache`    | 关闭内容哈希缓存（冷扫）                                                                      |
+| `--no-gitignore` | 关闭 `.gitignore` 读取（等价 config `useGitignore: false`）                                       |
 | `--config`      | 显式指定 lintsight.config.json；`migrate` 下指定 eslint 配置文件                              |
 | `--concurrency` | 引擎文件级并行线程数（正整数，缺省全核）；非法值 exit 2                                                   |
 | `--baseline`    | 读取 baseline 文件（v1 / fingerprintVersion "2"），只输出新增问题；缺失/损坏/旧指纹版本 exit 2                       |
 | `--update-baseline` | 扫描后把当前全部诊断原子写入 baseline 文件（exit 0 + stderr 提示；写失败 exit 2）                          |
 | `--include-suppressed` | 配合 baseline 输出全部诊断，带 `baselineStatus: "new" \| "existing"`；existing 映射 SARIF `suppressions` |
+| `--stats-json`  | O8：把缓存/扫描统计 JSON 写入文件（不污染 stdout 报告；写盘失败 exit 2） |
+| `--mapping-report` | `migrate` 下输出未映射/需手写清单（配合 `--json` 追加 `unmapped` 字段） |
 
-环境变量：`OXLINT_BIN` 显式指定 oxlint 可执行文件；`OXLINT_ENGINE_BIN` 显式指定深度引擎二进制（CI 镜像 / 平台分发场景）。
+环境变量：`OXLINT_BIN` 显式指定 oxlint 可执行文件；`OXLINT_ENGINE_BIN` 显式指定深度引擎二进制（CI 镜像 / 平台分发场景）；`LINTSIGHT_STATS=1` 向 stderr 输出 `[lintsight:stats] {...}` 统计行（`--stats-json` 未指定时）。
 
-### 迁移 ESLint 配置（migrate v0）
+### 缓存与排障（O8）
+
+- 缓存目录：`<cwd>/.lintsight-cache/`（`cache/` 为内容哈希诊断条目、`oxlintrc.json` 为本次生成配置、`bench.json` 为 bench 临时输出）；清缓存：`rm -rf .lintsight-cache`（或仅删 `cache/`）。
+- 缓存只缓存 oxlint（M1）诊断；Rust 引擎诊断每轮基于全量扫描单元重算（降级恢复/全局图规则/tsconfig/package.json 变更天然一致），因此 warm 扫描仍会跑引擎（万行约数 ms）。
+- `--log-level info` 输出可解析行 `cache: hits=<n> misses=<n> bypass=<bool>`；`--stats-json <file>` 写统计 JSON `{ files, cacheHits, cacheMisses, cacheBypassed, engineScanned, degraded, ignored, skippedGenerated, baselineSuppressed }`；`LINTSIGHT_STATS=1` 打印到 stderr（避免污染 stdout JSON/SARIF）。`--no-cache` / `--fix` 时 `cacheBypassed=true`。
+- 缓存键包含：lintsight 版本、oxlint 版本、契约版本、type-aware 环境指纹、配置/生成配置/插件内容、文件内容哈希；改配置或升级版本自动失效。
+
+### 迁移 ESLint 配置（migrate v1）
 
 ```bash
-bun run cli -- migrate --from eslint --output lintsight.config.json
+bun run cli -- migrate --from eslint --output lintsight.config.json [--json] [--mapping-report]
 ```
 
-- 静态解析 `eslint.config.*` / `.eslintrc.json`（不执行配置 JS，不依赖用户项目依赖）；自动发现失败可用 `--config` 指定。
-- 输出规则等价映射报告（`✅ 直接映射` / `🔄 需手写` / `➖ 无对应`）；仅把 `✅` 项写入初版 `lintsight.config.json`。
-- v0 边界：带 options 的规则标 `🔄`（不自动转 options）；不拆 `files` 作用域；`...spread` 等动态形态记 warning；自定义插件默认 `➖`。
-- `--json` 输出机器可读完整结果 `{ mappings, config, warnings }`。
+- 静态解析 `eslint.config.*` / `.eslintrc.json`（不执行配置 JS，不依赖用户项目依赖）；自动发现失败可用 `--config` 指定。支持 `export default [...]` / `module.exports` / `defineConfig(...)` / JSONC。
+- 规则等价映射报告（`✅ 直接映射` / `🔄 需手写` / `➖ 无对应`）；仅把 `✅` 项写入初版配置。
+- v1 能力：rule options 对象字面量静态转 JSON（函数/正则/非对象/多参数标 🔄 并给出原因，不写入）；`files` 作用域映射为 `overrides`；`ignores`/`ignorePatterns` 映射为 `config.ignore`；本地 `extends`（相对路径文件/JSON）与本地 `import`/`require` 默认导出 preset 静态展开（外部包/动态 spread 记 warning 跳过）。
+- `--mapping-report` 输出未映射/需手写清单；`--json` 输出 `{ mappings, config, warnings }`（配合 `--mapping-report` 追加 `unmapped`）。
 
 ## CI 集成与分发
 
@@ -275,10 +289,11 @@ lintsight:
 
 ### 二进制分发
 
-- 构建：`bun run build:binary` → `dist/lintsight`（`bun build --compile` 单文件，约 59MB；dist/ 不入库）。
-- Release 附件命名约定：`lintsight-<os>-<arch>`（CLI）/ `lintsight-engine-<os>-<arch>`（Rust 引擎）。
-- oxlint 解析链：`OXLINT_BIN` → `cwd/node_modules/.bin/oxlint` → 开发态路径；业务项目用 `bun add -d oxlint@1.83.0` 伴生供给最稳。
-- `OXLINT_ENGINE_BIN` 指定深度引擎二进制；缺失时 fail-open 降级为纯 M1 扫描（引擎诊断面为空，不阻塞）。
+- 构建：`bun run build:binary` → `dist/lintsight`（`bun build --compile` 单文件，约 59MB；dist/ 不入库）；或 `bun run release:artifacts` 生成并校验 `dist/release/` 下的发布产物（详见 `docs/release-runbook.md`）。
+- Release 附件命名约定：`lintsight-<os>-<arch>`（CLI）/ `lintsight-engine-<os>-<arch>`（Rust 引擎）；Windows 追加 `.exe`；构建/校验/下载验收流程见 runbook，自动化见 `.github/workflows/release.yml` 与三平台 `.github/workflows/ci.yml`。
+- oxlint 解析链：`OXLINT_BIN` → `cwd/node_modules/.bin/oxlint(.exe/.cmd on Windows)` → 开发态路径；业务项目用 `bun add -d oxlint@1.83.0` 伴生供给最稳。
+- `OXLINT_ENGINE_BIN` 指定深度引擎二进制；解析链含 Windows `.exe/.cmd` 候选；缺失时 fail-open 降级为纯 M1 扫描（引擎诊断面为空，不阻塞）。
+- 引擎支持 `lintsight-engine --version`（发布校验用）。
 
 ## 语料库与质量门禁
 
@@ -357,6 +372,7 @@ bun run robustness:smoke  # O5 固定种子全链路健壮性 smoke
 - **后续增强（2026-12-29）**：引擎 `--concurrency` 参数、`lintsight migrate --from eslint` v0、Rust 引擎按 `rules/` / `taint/` / `analysis/` 模块化拆分；后续路线见 [docs/upgrade/README.md](docs/upgrade/README.md)（O1\~O8 计划，平台向能力仅参考 backlog）。
 - **O2（已完成，2026-12-30）**：本地 baseline 过滤（`lintsight --baseline` / `--update-baseline` / `--include-suppressed`；当前契约 v5 + `report-v5.json`；平台抑制同步仍为消费方 backlog）。
 - **O1c/M4（已完成，2026-12-30）**：跨过程/跨文件 taint（摘要不动点 + 0-CFA + `PathEvent.file` 跨文件证据链；契约 v5）。
+- **O6/O7/O8（已完成，2026-12-31）**：O6 性能基准补强（warm cache / 并发 1·4 / import-heavy / 真实语料子集 + NFR-1 报告）；O7 扫描面治理（`.gitignore` 默认启用/嵌套/剪枝 + 外部路径归一 + 去重 + symlink 安全）；O8 交付体验（缓存统计 `--stats-json`/`LINTSIGHT_STATS=1`、三平台 CI 与 Windows 兼容、发布产物脚本/runbook、`migrate` v1 options/overrides/本地 preset）。
 - **远期占位（不排期）**：type-aware taint 增强、上下文敏感 taint（1-CFA/k-limited）、跨文件回调/高阶函数建模、LSP/IDE 集成 alpha、高级 fixer 策略、平台化闭环、平台基线同步协议。
 
 ## License

@@ -1553,6 +1553,23 @@ fn analyze_default_file(path: &str, source: &str) -> Vec<crate::protocol::Diagno
 }
 
 #[test]
+fn many_callback_replays_deterministic_and_complete() {
+    let mut src =
+        String::from("import fs from 'node:fs'\nconst files = fs.readdirSync('./data')\n");
+    for i in 0..120 {
+        src.push_str(&format!("files.map((f{i}) => fs.readFileSync(f{i}))\n"));
+    }
+    let first = traversal_hits(&src);
+    let second = traversal_hits(&src);
+    assert_eq!(first.len(), 120, "120 个回调 sink 均应命中");
+    assert_eq!(
+        first.iter().map(|h| h.0).collect::<Vec<_>>(),
+        second.iter().map(|h| h.0).collect::<Vec<_>>(),
+        "span 索引回调重放结果必须确定性一致"
+    );
+}
+
+#[test]
 fn boundary_source_inputs_do_not_panic() {
     let depth = 200;
     let mut deep = String::new();

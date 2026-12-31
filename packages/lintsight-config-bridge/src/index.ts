@@ -43,6 +43,8 @@ export interface LintsightConfig {
   ignore?: string[]
   /** 疑似打包/压缩产物跳过开关（B2，默认 true；false = 连产物一起扫） */
   ignoreGenerated?: boolean
+  /** O7：读取扫描树内 .gitignore 规则（默认 true；false 可关闭） */
+  useGitignore?: boolean
   overrides?: LintsightOverride[]
   /** M2 引擎架构规则（design-m2 §4.1 arch-rules）；undefined = 不启用 */
   arch?: ArchConfig
@@ -154,6 +156,13 @@ export function validateConfig(raw: unknown): {
       errors.push('ignoreGenerated: 期望布尔值（默认 true）')
     } else {
       config.ignoreGenerated = o.ignoreGenerated
+    }
+  }
+  if (o.useGitignore !== undefined) {
+    if (typeof o.useGitignore !== 'boolean') {
+      errors.push('useGitignore: 期望布尔值（默认 true）')
+    } else {
+      config.useGitignore = o.useGitignore
     }
   }
   if (o.overrides !== undefined) {
@@ -489,6 +498,8 @@ export interface GeneratedConfig {
   ignore: string[]
   /** 疑似打包产物跳过开关（B2）；缺省 true */
   ignoreGenerated: boolean
+  /** O7：是否读取 .gitignore（缺省 true；false 关闭） */
+  useGitignore: boolean
 }
 
 /** 生成 .oxlintrc 到 .lintsight-cache/（不污染项目根），返回路径与等价报告 */
@@ -514,17 +525,32 @@ export async function generateOxlintrc(
     arch: parsed.config.arch,
     typeAware: parsed.config.typeAware,
     ignore: effectiveIgnorePatterns(parsed.config),
-    ignoreGenerated: parsed.config.ignoreGenerated ?? true
+    ignoreGenerated: parsed.config.ignoreGenerated ?? true,
+    useGitignore: parsed.config.useGitignore ?? true
   }
 }
 
 /** tsconfig.json 是 JSONC（注释/尾逗号）——供 cli 侧读取 tsconfig paths（FR-304 别名兜底） */
 export { parseJsonc } from './jsonc'
 
-/** lintsight migrate v0：eslint.config.* / .eslintrc.json 静态映射（FR-502 最小版） */
-export { formatMigrationReport, migrateFromEslintConfig } from './migrate'
+/** O7 `.gitignore` 语义子集（pipeline 目录遍历与独立测试共用） */
+export {
+  createGitignoreMatcher,
+  loadGitignoreRules,
+  matchesGitignore,
+  parseGitignore,
+  type GitignoreRule
+} from './gitignore'
+
+/** lintsight migrate v1：eslint.config.* / .eslintrc.json 静态映射（options/overrides/本地 preset） */
+export {
+  formatMappingReport,
+  formatMigrationReport,
+  migrateFromEslintConfig
+} from './migrate'
 export type {
   EslintMigrationResult,
   EslintRuleMapping,
+  MigrateOptions,
   MigrateStatus
 } from './migrate'

@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OxlintJsonOutput } from '@lintsight/diagnostic'
+import { binaryCandidates } from './platform'
 
 /** 子进程默认超时（R3）：防卡死阻塞 CI；调用方可传 timeoutMs 覆盖 */
 export const DEFAULT_PROCESS_TIMEOUT_MS = 120_000
@@ -41,10 +42,11 @@ export function killProcessTree(proc: {
  */
 export function resolveOxlintBin(cwd: string = process.cwd()): string {
   if (process.env.OXLINT_BIN) return process.env.OXLINT_BIN
-  const candidates = [
+  const bases = [
     path.join(cwd, 'node_modules/.bin/oxlint'),
     fileURLToPath(new URL('../../../node_modules/.bin/oxlint', import.meta.url))
   ]
+  const candidates = bases.flatMap((b) => binaryCandidates(b))
   for (const c of candidates) {
     if (existsSync(c)) return c
   }

@@ -7,7 +7,7 @@
  * （fix 需要完整诊断面才能发现可修复项，且 fix 会改写文件使缓存失真）。
  */
 import path from 'node:path'
-import { stat, unlink } from 'node:fs/promises'
+import { readdir, stat, unlink } from 'node:fs/promises'
 import pkg from '../package.json'
 import { runOxlint } from './oxlint-bridge'
 import {
@@ -33,8 +33,11 @@ import {
 import {
   createIgnoreMatcher,
   generateOxlintrc,
+  matchesGitignore,
+  parseGitignore,
   resolveConfigFile,
   type ArchConfig,
+  type GitignoreRule,
   type IgnoreMatcher
 } from '@lintsight/config-bridge'
 import { createLogger, type Logger } from '@lintsight/shared'
@@ -106,6 +109,41 @@ async function looksLikeGeneratedBundle(abs: string): Promise<boolean> {
   }
 }
 
+function isPathInside(rootAbs: string, abs: string): boolean {
+  const rel = path.relative(rootAbs, abs)
+  return (
+    rel !== '' &&
+    rel !== '..' &&
+    !rel.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(rel)
+  )
+}
+
+/** O7 显示路径口径：项目根内 → 相对 cwd POSIX；项目根外 → 相对输入扫描根 POSIX */
+function displayRelativePath(
+  abs: string,
+  cwd: string,
+  roots: readonly string[]
+): string {
+  const relCwd = path.relative(cwd, abs)
+  if (
+    relCwd !== '' &&
+    relCwd !== '..' &&
+    !relCwd.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relCwd)
+  ) {
+    return relCwd.split(path.sep).join('/')
+  }
+  let best: string | null = null
+  for (const root of roots) {
+    if (isPathInside(root, abs) && (!best || root.length > best.length)) {
+      best = root
+    }
+  }
+  if (best) return path.relative(best, abs).split(path.sep).join('/')
+  return abs.replace(/\\/g, '/')
+}
+
 export interface LintsightReport {
   contractVersion: string
   files: number
@@ -130,6 +168,19 @@ export interface BaselineInfo {
   updated: true
 }
 
+/** O8 缓存/扫描统计（--stats-json / LINTSIGHT_STATS=1 / PipelineResult.stats；不改变报告契约） */
+export interface PipelineStats {
+  files: number
+  cacheHits: number
+  cacheMisses: number
+  cacheBypassed: boolean
+  engineScanned: number
+  degraded: boolean
+  ignored: number
+  skippedGenerated: number
+  baselineSuppressed: number
+}
+
 export interface PipelineResult {
   exitCode: 0 | 1 | 2
   report: LintsightReport | null
@@ -138,30 +189,99 @@ export interface PipelineResult {
   degraded?: boolean
   /** O2：--update-baseline 写入结果（不进报告 JSON） */
   baseline?: BaselineInfo
+  /** O8：缓存/扫描统计（仅成功出报告时提供；不进报告 JSON） */
+  stats?: PipelineStats
 }
 
 interface Collected {
   files: string[]
-  /** 被 ignore 模式排除的候选文件数（无可扫文件时用于给出可操作提示） */
+  /** 被 ignore/.gitignore 排除的候选文件数（无可扫文件时用于给出可操作提示） */
   ignored: number
+  /** 显式输入根（目录本身 / 显式文件父目录）：外部路径诊断 file 相对扫描根归一 */
+  roots: string[]
 }
 
-/** 收集扫描目标（B1：ignore 在此落地——pipeline 侧过滤，模式相对扫描根或项目根匹配） */
+const toPosixPath = (p: string): string => p.split(path.sep).join('/')
+
+/** 收集扫描目标（B1/O7：ignore 在 pipeline 侧过滤；.gitignore 目录增量加载 + 目录剪枝） */
 async function collectFiles(
   inputs: string[],
   cwd: string,
-  ignore: IgnoreMatcher | null
+  ignore: IgnoreMatcher | null,
+  useGitignore: boolean
 ): Promise<Collected> {
-  const toPosix = (p: string) => p.split(path.sep).join('/')
   // 扫描根相对路径优先（`bun run cli -- packages/foo` 时 src/gen/** 这类根相对模式才有意义），
   // 同时接受项目根相对路径（cwd 场景）；两者任一命中即忽略
   const ignored = (abs: string, rootRel?: string): boolean => {
     if (!ignore) return false
     if (rootRel !== undefined && ignore.matches(rootRel)) return true
-    const relCwd = toPosix(path.relative(cwd, abs))
+    const relCwd = toPosixPath(path.relative(cwd, abs))
     return !relCwd.startsWith('..') && ignore.matches(relCwd)
   }
-  let ignoredCount = 0
+
+  const walkDir = async (
+    dirAbs: string,
+    relDir: string,
+    inherited: readonly GitignoreRule[]
+  ): Promise<{ files: string[]; ignored: number }> => {
+    const entries = await readdir(dirAbs, { withFileTypes: true })
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    let rules: readonly GitignoreRule[] = inherited
+    if (useGitignore) {
+      const gi = entries.find((e) => e.name === '.gitignore' && e.isFile())
+      if (gi) {
+        try {
+          const text = await Bun.file(path.join(dirAbs, '.gitignore')).text()
+          rules = [...inherited, ...parseGitignore(text, relDir)]
+        } catch (e) {
+          // 不可读 .gitignore fail-open：该文件规则跳过
+          void e
+        }
+      }
+    }
+    const files: string[] = []
+    let ignoredCount = 0
+    const subdirs: [string, string][] = []
+    for (const entry of entries) {
+      // .gitignore 已显式读取；其余隐藏文件/目录保持原 Bun.Glob（默认 dot=false）语义跳过
+      if (entry.name.startsWith('.')) continue
+      const abs = path.join(dirAbs, entry.name)
+      const rel = relDir ? `${relDir}/${entry.name}` : entry.name
+      // O7：目录遍历不跟随 symlink（防循环/越界；显式 symlink 文件输入仍由 stat 处理）
+      if (entry.isSymbolicLink()) continue
+      if (entry.isDirectory()) {
+        if (IGNORED_DIRS.has(entry.name)) continue
+        if (useGitignore && matchesGitignore(rules, rel, true)) {
+          ignoredCount++
+          continue
+        }
+        subdirs.push([abs, rel])
+        continue
+      }
+      if (!entry.isFile()) continue
+      if (isInPlaceVirtualPath(rel)) continue
+      if (!SCAN_EXTS.has(path.extname(entry.name))) continue
+      if (useGitignore && matchesGitignore(rules, rel, false)) {
+        ignoredCount++
+        continue
+      }
+      if (ignored(abs, rel)) {
+        ignoredCount++
+        continue
+      }
+      files.push(abs)
+    }
+    const nested = await Promise.all(
+      subdirs.map(([abs, rel]) => walkDir(abs, rel, rules))
+    )
+    for (const res of nested) {
+      files.push(...res.files)
+      ignoredCount += res.ignored
+    }
+    return { files, ignored: ignoredCount }
+  }
+
+  const roots: string[] = []
   const groups = await Promise.all(
     inputs.map(async (input) => {
       const abs = path.resolve(cwd, input)
@@ -172,32 +292,20 @@ async function collectFiles(
         throw new Error(`input path not found: ${input}`)
       }
       if (st.isFile()) {
-        if (isInPlaceVirtualPath(abs)) return []
-        if (!SCAN_EXTS.has(path.extname(abs))) return []
-        if (ignored(abs)) {
-          ignoredCount++
-          return []
-        }
-        return [abs]
+        roots.push(path.dirname(abs))
+        if (isInPlaceVirtualPath(abs)) return { files: [], ignored: 0 }
+        if (!SCAN_EXTS.has(path.extname(abs))) return { files: [], ignored: 0 }
+        // O7 决定：显式文件输入不受 ignore/.gitignore 影响（显式意图优先）
+        return { files: [abs], ignored: 0 }
       }
       if (!st.isDirectory()) throw new Error(`unsupported input type: ${input}`)
-      const glob = new Bun.Glob('**/*')
-      const matched: string[] = []
-      for (const rel of glob.scanSync({ cwd: abs, onlyFiles: true })) {
-        if (rel.split('/').some((seg) => IGNORED_DIRS.has(seg))) continue
-        if (isInPlaceVirtualPath(rel)) continue // 本次/历史运行的就地临时文件不重复扫描
-        if (!SCAN_EXTS.has(path.extname(rel))) continue
-        const fileAbs = path.resolve(abs, rel)
-        if (ignored(fileAbs, rel)) {
-          ignoredCount++
-          continue
-        }
-        matched.push(fileAbs)
-      }
-      return matched
+      roots.push(abs)
+      return walkDir(abs, '', [])
     })
   )
-  return { files: groups.flat().sort(), ignored: ignoredCount }
+  const files = [...new Set(groups.flatMap((g) => g.files))].sort()
+  const ignoredTotal = groups.reduce((sum, g) => sum + g.ignored, 0)
+  return { files, ignored: ignoredTotal, roots: [...new Set(roots)] }
 }
 
 export interface PipelineOptions {
@@ -216,6 +324,8 @@ export interface PipelineOptions {
   updateBaseline?: string
   /** O2：输出全部诊断并标注 baselineStatus（默认仅输出新增） */
   includeSuppressed?: boolean
+  /** O7：是否读取 .gitignore（缺省跟随配置，默认 true；CLI --no-gitignore 关闭） */
+  useGitignore?: boolean
 }
 
 /** 运行错误统一出口（M1-DR3）：任何未预期异常（IO/权限/虚拟化/写盘）都必须收敛为
@@ -250,6 +360,7 @@ async function runPipelineInner(
   let typeAware: boolean | undefined
   let ignoreMatcher: IgnoreMatcher | null = null
   let ignoreGenerated = true
+  let useGitignore = true
   try {
     const configFile = resolveConfigFile(cwd, opts.config)
     if (configFile) {
@@ -264,6 +375,7 @@ async function runPipelineInner(
         logger.warn(`ignore: 模式无法解析，已跳过 → '${p}'（不支持 .. 等形态）`)
       }
       ignoreGenerated = generated.ignoreGenerated
+      useGitignore = generated.useGitignore
       logger.info(`config: ${configFile} → ${oxlintrcPath}`)
     } else {
       logger.info(
@@ -273,6 +385,7 @@ async function runPipelineInner(
   } catch (e) {
     return { exitCode: 2, report: null, error: (e as Error).message }
   }
+  if (opts.useGitignore !== undefined) useGitignore = opts.useGitignore
 
   // O2：baseline 在任何扫描之前加载/校验（缺失/损坏 → exit 2，不静默）
   let baselineData: BaselineFile | null = null
@@ -292,10 +405,17 @@ async function runPipelineInner(
   let files: string[]
   let ignoredCount = 0
   let skippedGenerated = 0
+  let scanRoots: string[] = []
   try {
-    const collected = await collectFiles(inputs, cwd, ignoreMatcher)
+    const collected = await collectFiles(
+      inputs,
+      cwd,
+      ignoreMatcher,
+      useGitignore
+    )
     files = collected.files
     ignoredCount = collected.ignored
+    scanRoots = collected.roots
     // B2：疑似打包/压缩产物跳过（可见 + 可关：ignoreGenerated: false）
     if (ignoreGenerated) {
       const flags = await Promise.all(
@@ -341,18 +461,22 @@ async function runPipelineInner(
   }
   if (vues.length > 0) await ensureGitignore(cwd)
 
-  // 缓存筛减（T1.16）：units = 本次运行的扫描单元；storeRel = 诊断归属文件（vue 回映射后的原路径）
-  const relOf = (abs: string) => normalizeFilePath(abs, cwd)
+  // 缓存筛减（T1.16）：units = 本次运行的扫描单元；
+  // storeRel = 诊断归属显示路径（vue 回映射后的原路径；O7 外部根相对扫描根）
+  // rawKey = oxlint/引擎交互路径（项目内相对 cwd；外部绝对，避免 cwd 根错位）
+  const rawKeyOf = (abs: string) => normalizeFilePath(abs, cwd)
   const units = [
     ...passthrough.map((abs) => ({
       scanAbs: abs,
       contentAbs: abs,
-      storeRel: relOf(abs)
+      storeRel: displayRelativePath(abs, cwd, scanRoots),
+      rawKey: rawKeyOf(abs)
     })),
     ...vues.map((v) => ({
       scanAbs: v.virtualAbs,
       contentAbs: v.originalAbs,
-      storeRel: v.originalRel
+      storeRel: displayRelativePath(v.originalAbs, cwd, scanRoots),
+      rawKey: rawKeyOf(v.virtualAbs)
     }))
   ]
 
@@ -397,6 +521,7 @@ async function runPipelineInner(
       typeAwareFingerprint: typeAwareFp
     })
   }
+  const cacheBypassed = !cacheCtx.enabled
 
   const results = new Map<string, LintsightDiagnostic[]>()
   const misses: {
@@ -420,14 +545,14 @@ async function runPipelineInner(
           }
           misses.push({
             scanAbs: u.scanAbs,
-            scanRel: relOf(u.scanAbs),
+            scanRel: u.rawKey,
             storeRel: u.storeRel,
             key
           })
         } else {
           misses.push({
             scanAbs: u.scanAbs,
-            scanRel: relOf(u.scanAbs),
+            scanRel: u.rawKey,
             storeRel: u.storeRel,
             key: ''
           })
@@ -438,7 +563,7 @@ async function runPipelineInner(
     for (const u of units) {
       misses.push({
         scanAbs: u.scanAbs,
-        scanRel: relOf(u.scanAbs),
+        scanRel: u.rawKey,
         storeRel: u.storeRel,
         key: ''
       })
@@ -446,8 +571,14 @@ async function runPipelineInner(
   }
 
   try {
-    // 所有扫描单元（含缓存命中的文件）：Vue 虚拟路径 → 原始 .vue 的回映射表
-    const unitByScanRel = new Map(units.map((u) => [relOf(u.scanAbs), u]))
+    // 所有扫描单元（含缓存命中的文件）：原始诊断路径 → 扫描单元（含 Windows/剥前导斜杠别名）
+    const unitByScanRel = new Map<string, (typeof units)[number]>()
+    for (const u of units) {
+      unitByScanRel.set(u.rawKey, u)
+      if (u.rawKey.startsWith('/')) {
+        unitByScanRel.set(u.rawKey.slice(1), u)
+      }
+    }
     let scannedFiles = 0
     let degraded = false
     if (misses.length > 0) {
@@ -543,7 +674,7 @@ async function runPipelineInner(
     // M2 引擎诊断每轮基于全量扫描单元重算（R1）：不缓存 → 降级恢复、全局图规则
     // 增量完整性与引擎配置/tsconfig/package.json 变更天然一致。
     const engineResult = await runEngine(
-      units.map((u) => relOf(u.scanAbs)),
+      units.map((u) => u.rawKey),
       {
         cwd,
         arch,
@@ -571,8 +702,15 @@ async function runPipelineInner(
           message: ed.message,
           file: storeRel,
           span: ed.span,
-          // 契约 v2：taint 证据链透传（SARIF codeFlows/relatedLocations 消费）
-          pathEvents: ed.pathEvents
+          // 契约 v2：taint 证据链透传（O7 外部根事件 file 同样映射回显示路径）
+          pathEvents: ed.pathEvents?.map((ev) =>
+            ev.file
+              ? {
+                  ...ev,
+                  file: unitByScanRel.get(ev.file)?.storeRel ?? ev.file
+                }
+              : ev
+          )
         })
       }
       const engineLineIndexes = new Map<string, LineIndex>()
@@ -665,12 +803,26 @@ async function runPipelineInner(
     }
 
     logger.info(
+      `cache: hits=${hits} misses=${misses.length} bypass=${cacheBypassed}`
+    )
+    logger.info(
       `scanned ${scannedFiles} file(s) (cache: ${hits} hit / ${misses.length} miss), ${diagnostics.length} diagnostic(s)${
         baselineActive
           ? ` (new ${newDiagnostics.length}, baseline-suppressed ${existingDiagnostics.length})`
           : ''
       }`
     )
+    const stats: PipelineStats = {
+      files: units.length,
+      cacheHits: hits,
+      cacheMisses: misses.length,
+      cacheBypassed,
+      engineScanned: engineResult.scannedFiles ?? 0,
+      degraded,
+      ignored: ignoredCount,
+      skippedGenerated,
+      baselineSuppressed: existingDiagnostics.length
+    }
 
     const exitCode: 0 | 1 =
       opts.updateBaseline !== undefined
@@ -683,6 +835,7 @@ async function runPipelineInner(
       exitCode,
       degraded,
       ...(baselineInfo ? { baseline: baselineInfo } : {}),
+      stats,
       report: {
         contractVersion:
           reportedDiagnostics[0]?.contractVersion ?? CONTRACT_VERSION,

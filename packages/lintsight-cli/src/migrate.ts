@@ -6,11 +6,12 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import {
+  formatMappingReport,
   formatMigrationReport,
   migrateFromEslintConfig
 } from '@lintsight/config-bridge'
 
-export const MIGRATE_USAGE = `lintsight migrate --from eslint [--config <eslint.config.js>] [--output <lintsight.config.json>] [--json]`
+export const MIGRATE_USAGE = `lintsight migrate --from eslint [--config <eslint.config.js>] [--output <lintsight.config.json>] [--json] [--mapping-report]`
 
 export interface MigrateIO {
   out: (message: string) => void
@@ -91,7 +92,8 @@ export async function runMigrateCommand(
     return 2
   }
 
-  const result = migrateFromEslintConfig(text)
+  const result = migrateFromEslintConfig(text, { cwd, filePath: configAbs })
+  const mappingReport = argv.includes('--mapping-report')
   const output = readOption(argv, '--output')
   if (output) {
     const outAbs = path.resolve(cwd, output)
@@ -106,9 +108,16 @@ export async function runMigrateCommand(
   }
 
   if (argv.includes('--json')) {
-    io.out(JSON.stringify(result, null, 2))
+    const payload = mappingReport
+      ? {
+          ...result,
+          unmapped: result.mappings.filter((m) => m.status !== '✅ 直接映射')
+        }
+      : result
+    io.out(JSON.stringify(payload, null, 2))
   } else {
     io.out(formatMigrationReport(result, configAbs))
+    if (mappingReport) io.out(`\n${formatMappingReport(result)}`)
     if (output) {
       io.out(`初版配置已写入：${path.resolve(cwd, output)}`)
     }

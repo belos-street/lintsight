@@ -1,5 +1,5 @@
 /**
- * lintsight migrate v0（FR-502 最小版，O8）：eslint.config.* / .eslintrc.json（静态文本）
+ * lintsight migrate v1（FR-502 / O8）：eslint.config.* / .eslintrc.json（静态文本）
  * → 规则等价映射报告 + 初版 lintsight.config.json。
  *
  * v0 边界（明确不做 / 不承诺）：
@@ -10,6 +10,9 @@
  * - 选项对象不自动转 JSON：带 options 的规则标 🔄 并只保留源规则信息（初版配置不写入）；
  * - 不做 files/ignores 作用域拆分（多条 config 对象中同名规则取最后出现值，并告警）。
  */
+import path from 'node:path'
+import { readFileSync } from 'node:fs'
+import { parseJsonc } from './jsonc'
 import type { LintsightConfig } from './index'
 
 export type MigrateStatus = '✅ 直接映射' | '🔄 需手写' | '➖ 无对应'
@@ -28,6 +31,12 @@ export interface EslintMigrationResult {
   mappings: EslintRuleMapping[]
   config: LintsightConfig
   warnings: string[]
+}
+
+export interface MigrateOptions {
+  cwd?: string
+  filePath?: string
+  readFile?: (absPath: string) => string | null
 }
 
 interface ParsedRule {
@@ -375,44 +384,266 @@ function splitTopLevel(text: string, sep: string): string[] {
   return parts
 }
 
-function parseSeverityText(
-  raw: string
-): { severity: 'error' | 'warn' | 'off'; hasOptions: boolean } | null {
-  const s = raw.trim()
+interface ParsedRule {
+  severity: 'error' | 'warn' | 'off'
+  hasOptions: boolean
+  options?: unknown
+  optionsError?: string
+}
+
+interface ConfigEntry {
+  files?: string[]
+  ignores?: string[]
+  rules: Map<string, ParsedRule>
+  label?: string
+}
+
+interface ImportInfo {
+  specifier: string
+  abs: string | null
+}
+
+interface ParseContext {
+  cwd: string
+  filePath: string
+  readFile: (absPath: string) => string | null
+  warnings: string[]
+  importCache: Map<string, ConfigEntry[]>
+  stack: Set<string>
+  imports: Map<string, ImportInfo>
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+function parseSeverityAtom(raw: string): 'error' | 'warn' | 'off' | null {
+  const start = skipTrivia(raw, 0)
+  const s = raw.slice(start)
   if (!s) return null
-  if (s.startsWith('[')) {
-    const close = s.lastIndexOf(']')
-    if (close < 0) return null
-    const parts = splitTopLevel(s.slice(1, close), ',')
-    if (parts.length === 0) return null
-    const first = parseSeverityText(parts[0] ?? '')
-    if (!first) return null
-    return { severity: first.severity, hasOptions: parts.length > 1 }
-  }
   if (s.startsWith("'") || s.startsWith('"')) {
-    const lit = readStringLiteral(s, 0)
-    if (!lit) return null
+    const lit = readStringLiteral(raw, start)
+    if (!lit || skipTrivia(raw, lit.next) !== raw.length) return null
     const v = lit.value.toLowerCase()
-    if (v === 'error') return { severity: 'error', hasOptions: false }
-    if (v === 'warn' || v === 'warning')
-      return { severity: 'warn', hasOptions: false }
-    if (v === 'off') return { severity: 'off', hasOptions: false }
+    if (v === 'error') return 'error'
+    if (v === 'warn' || v === 'warning') return 'warn'
+    if (v === 'off') return 'off'
     return null
   }
-  if (s === '2') return { severity: 'error', hasOptions: false }
-  if (s === '1') return { severity: 'warn', hasOptions: false }
-  if (s === '0') return { severity: 'off', hasOptions: false }
-  return null
+  const m = /^(2|1|0)(?=\s|$|\/\/|\/\*)/.exec(s)
+  if (!m) return null
+  const end = start + m[1].length
+  if (skipTrivia(raw, end) !== raw.length) return null
+  return m[1] === '2' ? 'error' : m[1] === '1' ? 'warn' : 'off'
+}
+
+type LiteralResult = { ok: true; value: unknown } | { ok: false; error: string }
+
+function literalError(reason: string): LiteralResult {
+  return { ok: false, error: reason }
+}
+
+function parseTemplateLiteral(raw: string, start: number): LiteralResult {
+  let i = start + 1
+  let value = ''
+  while (i < raw.length) {
+    const ch = raw[i]
+    if (ch === '\\') {
+      const next = raw[i + 1] ?? ''
+      const map: Record<string, string> = {
+        n: '\n',
+        r: '\r',
+        t: '\t',
+        '\\': '\\',
+        "'": "'",
+        '"': '"',
+        '`': '`'
+      }
+      value += map[next] ?? next
+      i += 2
+      continue
+    }
+    if (ch === '$' && raw[i + 1] === '{') {
+      return literalError('模板字符串插值不可静态转换')
+    }
+    if (ch === '`') {
+      if (skipTrivia(raw, i + 1) !== raw.length) {
+        return literalError('字面量后存在多余内容')
+      }
+      return { ok: true, value }
+    }
+    value += ch
+    i++
+  }
+  return literalError('未闭合模板字符串')
+}
+
+function indexOfTopLevelColon(text: string): number {
+  let i = 0
+  let depth = 0
+  while (i < text.length) {
+    const ch = text[i]
+    if (ch === "'" || ch === '"') {
+      i = skipQuoted(text, i)
+      continue
+    }
+    if (ch === '`') {
+      i = skipTemplate(text, i)
+      continue
+    }
+    if (ch === '/' && (text[i + 1] === '/' || text[i + 1] === '*')) {
+      i = skipComment(text, i)
+      continue
+    }
+    if (ch === '/' && isRegexStart(text, i)) {
+      i = skipRegex(text, i)
+      continue
+    }
+    if (ch === '(' || ch === '[' || ch === '{') depth++
+    else if (ch === ')' || ch === ']' || ch === '}') depth--
+    else if (ch === ':' && depth === 0) return i
+    i++
+  }
+  return -1
+}
+
+function parseLiteralExpression(raw: string): LiteralResult {
+  const start = skipTrivia(raw, 0)
+  if (start >= raw.length) return literalError('空字面量')
+  const ch = raw[start]
+  if (ch === "'" || ch === '"') {
+    const lit = readStringLiteral(raw, start)
+    if (!lit) return literalError('非法字符串字面量')
+    if (skipTrivia(raw, lit.next) !== raw.length) {
+      return literalError('字面量后存在多余内容')
+    }
+    return { ok: true, value: lit.value }
+  }
+  if (ch === '`') return parseTemplateLiteral(raw, start)
+  if (ch === '{' || ch === '[') {
+    const end = skipBraced(raw, start)
+    const close = ch === '{' ? '}' : ']'
+    if (end <= start + 1 || raw[end - 1] !== close) {
+      return literalError('括号未闭合')
+    }
+    if (skipTrivia(raw, end) !== raw.length) {
+      return literalError('字面量后存在多余内容')
+    }
+    const inner = raw.slice(start + 1, end - 1)
+    const parts = splitTopLevel(inner, ',')
+    if (ch === '[') {
+      const arr: unknown[] = []
+      for (const part of parts) {
+        if (!part.slice(skipTrivia(part, 0)).trim()) continue
+        const r = parseLiteralExpression(part)
+        if (!r.ok) return r
+        arr.push(r.value)
+      }
+      return { ok: true, value: arr }
+    }
+    const obj: Record<string, unknown> = {}
+    for (const part of parts) {
+      const entryStart = skipTrivia(part, 0)
+      const entry = part.slice(entryStart)
+      if (!entry.trim()) continue
+      if (entry.startsWith('...')) {
+        return literalError('对象展开不可静态转换')
+      }
+      const colon = indexOfTopLevelColon(entry)
+      if (colon < 0) return literalError('对象条目缺少冒号')
+      const keyRaw = entry.slice(0, colon).trim()
+      let key: string | null = null
+      if (keyRaw.startsWith("'") || keyRaw.startsWith('"')) {
+        const lit = readStringLiteral(keyRaw, 0)
+        key = lit ? lit.value : null
+      } else if (/^[A-Za-z_$][\w$]*$/.test(keyRaw)) {
+        key = keyRaw
+      }
+      if (key === null) return literalError('对象键不是静态字面量')
+      const val = parseLiteralExpression(entry.slice(colon + 1))
+      if (!val.ok) return val
+      obj[key] = val.value
+    }
+    return { ok: true, value: obj }
+  }
+  const rest = raw.slice(start)
+  const boolMatch = /^(true|false|null)(?=\s|$|\/\/|\/\*)/.exec(rest)
+  if (boolMatch) {
+    const end = start + boolMatch[1].length
+    if (skipTrivia(raw, end) !== raw.length) {
+      return literalError('字面量后存在多余内容')
+    }
+    return {
+      ok: true,
+      value:
+        boolMatch[1] === 'true' ? true : boolMatch[1] === 'false' ? false : null
+    }
+  }
+  const numMatch = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?=\s|$|\/\/|\/\*)/.exec(
+    rest
+  )
+  if (numMatch) {
+    const end = start + numMatch[0].length
+    if (skipTrivia(raw, end) !== raw.length) {
+      return literalError('字面量后存在多余内容')
+    }
+    return { ok: true, value: Number(numMatch[0]) }
+  }
+  if (rest.startsWith('/')) {
+    return literalError('正则字面量不可静态转换为 JSON options')
+  }
+  return literalError(`非静态字面量（${rest.slice(0, 32).trim()}）`)
+}
+
+function parseRuleValue(raw: string): ParsedRule | null {
+  const s = raw.slice(skipTrivia(raw, 0))
+  if (!s) return null
+  if (s.startsWith('[')) {
+    const end = skipBraced(s, 0)
+    if (end <= 1 || s[end - 1] !== ']') return null
+    if (skipTrivia(s, end) !== s.length) return null
+    const parts = splitTopLevel(s.slice(1, end - 1), ',')
+    const severity = parseSeverityAtom(parts[0] ?? '')
+    if (!severity) return null
+    if (parts.length === 1) return { severity, hasOptions: false }
+    if (parts.length > 2) {
+      return {
+        severity,
+        hasOptions: true,
+        optionsError: 'options 仅支持单个对象字面量'
+      }
+    }
+    const optRaw = parts[1] ?? ''
+    if (!optRaw.slice(skipTrivia(optRaw, 0)).trim()) {
+      return { severity, hasOptions: false }
+    }
+    const lit = parseLiteralExpression(optRaw)
+    if (!lit.ok) {
+      return { severity, hasOptions: true, optionsError: lit.error }
+    }
+    if (!isPlainObject(lit.value)) {
+      return {
+        severity,
+        hasOptions: true,
+        optionsError: 'options 需为对象字面量'
+      }
+    }
+    return { severity, hasOptions: true, options: lit.value }
+  }
+  const severity = parseSeverityAtom(s)
+  return severity ? { severity, hasOptions: false } : null
 }
 
 function parseRuleKey(raw: string): string | null {
-  const s = raw.trim()
+  const start = skipTrivia(raw, 0)
+  const s = raw.slice(start).trim()
   if (!s) return null
   if (s.startsWith("'") || s.startsWith('"')) {
     const lit = readStringLiteral(s, 0)
     if (!lit) return null
-    const rest = s.slice(lit.next).trim()
-    return rest.length === 0 ? lit.value : null
+    return s.slice(skipTrivia(s, lit.next)).trim().length === 0
+      ? lit.value
+      : null
   }
   return /^[A-Za-z_$][\w$]*$/.test(s) ? s : null
 }
@@ -429,7 +660,7 @@ function parseRulesInner(
       warnings.push(`跳过展开表达式：${entry.slice(0, 60)}（无法静态求值）`)
       continue
     }
-    const colon = entry.indexOf(':')
+    const colon = indexOfTopLevelColon(entry)
     if (colon < 0) {
       warnings.push(`无法解析 rules 条目：${entry.slice(0, 60)}`)
       continue
@@ -439,84 +670,571 @@ function parseRulesInner(
       warnings.push(`无法解析规则名：${entry.slice(0, colon).trim()}`)
       continue
     }
-    const parsed = parseSeverityText(entry.slice(colon + 1))
+    const parsed = parseRuleValue(entry.slice(colon + 1))
     if (!parsed) {
       warnings.push(`规则 '${key}' 的 severity 不是静态字面量，已跳过`)
       continue
     }
     if (rules.has(key)) {
-      warnings.push(
-        `规则 '${key}' 多次出现，取最后出现值（v0 不拆 files 作用域）`
-      )
+      warnings.push(`规则 '${key}' 在同一 rules 对象多次出现，取最后出现值`)
     }
     rules.set(key, parsed)
   }
 }
 
-/** 扫描配置文本中的所有 `rules: { ... }`（含嵌套 config 对象；JSON 形态同样适用） */
-function extractRules(text: string): {
-  rules: Map<string, ParsedRule>
+function parseObjectFields(
+  objText: string,
   warnings: string[]
-} {
-  const rules = new Map<string, ParsedRule>()
-  const warnings: string[] = []
-  let i = 0
-  while (i < text.length) {
-    const ch = text[i]
-    if (ch === '/' && (text[i + 1] === '/' || text[i + 1] === '*')) {
-      i = skipComment(text, i)
+): { fields: Map<string, string>; spreads: string[]; end: number } {
+  const start = skipTrivia(objText, 0)
+  if (objText[start] !== '{') {
+    return { fields: new Map(), spreads: [], end: start }
+  }
+  const end = skipBraced(objText, start)
+  const fields = new Map<string, string>()
+  const spreads: string[] = []
+  if (end <= start + 1 || objText[end - 1] !== '}') {
+    warnings.push('配置对象未闭合，已跳过')
+    return { fields, spreads, end }
+  }
+  const inner = objText.slice(start + 1, end - 1)
+  for (const part of splitTopLevel(inner, ',')) {
+    const entry = part.slice(skipTrivia(part, 0)).trim()
+    if (!entry) continue
+    if (entry.startsWith('...')) {
+      spreads.push(entry.slice(3).trim())
       continue
     }
-    if (ch === "'" || ch === '"') {
-      const lit = readStringLiteral(text, i)
-      if (!lit) {
-        i++
+    const colon = indexOfTopLevelColon(entry)
+    if (colon < 0) {
+      warnings.push(`无法解析配置字段：${entry.slice(0, 60)}`)
+      continue
+    }
+    const key = parseRuleKey(entry.slice(0, colon))
+    if (!key) {
+      warnings.push(`无法解析配置字段名：${entry.slice(0, colon).trim()}`)
+      continue
+    }
+    fields.set(key, entry.slice(colon + 1))
+  }
+  return { fields, spreads, end }
+}
+
+function parseImports(text: string, filePath: string): Map<string, ImportInfo> {
+  const imports = new Map<string, ImportInfo>()
+  const add = (name: string, spec: string) => {
+    let abs: string | null = null
+    if (spec.startsWith('.') || path.isAbsolute(spec)) {
+      abs = path.resolve(path.dirname(filePath), spec)
+    } else if (/^[A-Za-z]:[\\/]/.test(spec)) {
+      abs = spec
+    }
+    imports.set(name, { specifier: spec, abs })
+  }
+  const defaultRe = /\bimport\s+([A-Za-z_$][\w$]*)\s+from\s+(['"])([^'"]+)\2/g
+  for (const m of text.matchAll(defaultRe)) add(m[1], m[3])
+  const requireRe =
+    /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\(\s*(['"])([^'"]+)\2\s*\)/g
+  for (const m of text.matchAll(requireRe)) add(m[1], m[3])
+  return imports
+}
+
+function readLocalFile(abs: string, ctx: ParseContext): string | null {
+  try {
+    return ctx.readFile(abs)
+  } catch {
+    return null
+  }
+}
+
+function resolveCandidateFiles(baseAbs: string): string[] {
+  const out = [baseAbs]
+  const ext = path.extname(baseAbs)
+  if (!ext) {
+    out.push(
+      `${baseAbs}.json`,
+      `${baseAbs}.js`,
+      `${baseAbs}.mjs`,
+      `${baseAbs}.cjs`
+    )
+  } else if (ext === '.js') {
+    // TS 工程里常见 .js 说明符指向同名 .ts/.json
+    const stem = baseAbs.slice(0, -ext.length)
+    out.push(`${stem}.ts`, `${stem}.json`)
+  }
+  return out
+}
+
+function stringArrayLiteral(raw: string): string[] | null {
+  const r = parseLiteralExpression(raw)
+  if (!r.ok) return null
+  if (typeof r.value === 'string') return [r.value]
+  if (
+    Array.isArray(r.value) &&
+    r.value.every((v): v is string => typeof v === 'string')
+  ) {
+    return r.value as string[]
+  }
+  return null
+}
+
+function jsonRuleToParsed(v: unknown): ParsedRule | null {
+  if (typeof v === 'string') {
+    const sev = v.toLowerCase()
+    if (
+      sev === 'error' ||
+      sev === 'warn' ||
+      sev === 'warning' ||
+      sev === 'off'
+    ) {
+      return {
+        severity: sev === 'error' ? 'error' : sev === 'off' ? 'off' : 'warn',
+        hasOptions: false
+      }
+    }
+    return null
+  }
+  if (typeof v === 'number') {
+    if (v === 2) return { severity: 'error', hasOptions: false }
+    if (v === 1) return { severity: 'warn', hasOptions: false }
+    if (v === 0) return { severity: 'off', hasOptions: false }
+    return null
+  }
+  if (Array.isArray(v) && v.length >= 1) {
+    const sev = jsonRuleToParsed(v[0])
+    if (!sev) return null
+    if (v.length === 1) return { severity: sev.severity, hasOptions: false }
+    if (v.length > 2) {
+      return {
+        severity: sev.severity,
+        hasOptions: true,
+        optionsError: 'options 仅支持单个对象字面量'
+      }
+    }
+    if (!isPlainObject(v[1])) {
+      return {
+        severity: sev.severity,
+        hasOptions: true,
+        optionsError: 'options 需为对象字面量'
+      }
+    }
+    return {
+      severity: sev.severity,
+      hasOptions: true,
+      options: v[1]
+    }
+  }
+  return null
+}
+
+function parseJsonConfigValue(
+  value: unknown,
+  ctx: ParseContext,
+  fnLabel: string
+): ConfigEntry[] {
+  if (Array.isArray(value)) {
+    return value.flatMap((item, i) =>
+      parseJsonConfigValue(item, ctx, `${fnLabel}[${i}]`)
+    )
+  }
+  if (!isPlainObject(value)) {
+    ctx.warnings.push(`${fnLabel}: 配置项不是对象，已跳过`)
+    return []
+  }
+  const entries: ConfigEntry[] = []
+  if (value.extends !== undefined) {
+    const specs =
+      typeof value.extends === 'string'
+        ? [value.extends]
+        : Array.isArray(value.extends)
+          ? value.extends.filter((x): x is string => typeof x === 'string')
+          : []
+    if (specs.length === 0 && value.extends !== undefined) {
+      ctx.warnings.push(`${fnLabel}.extends: 仅支持本地路径字符串/字符串数组`)
+    }
+    for (const spec of specs) {
+      const loaded = loadLocalConfigEntries(spec, ctx)
+      if (!loaded) {
+        ctx.warnings.push(
+          `${fnLabel}.extends: 无法静态解析本地预设 '${spec}'，已跳过`
+        )
         continue
       }
-      if (lit.value === 'rules') {
-        const colon = skipTrivia(text, lit.next)
-        if (text[colon] === ':') {
-          const brace = skipTrivia(text, colon + 1)
-          if (text[brace] === '{') {
-            const end = skipBraced(text, brace)
-            parseRulesInner(text.slice(brace + 1, end - 1), rules, warnings)
-            i = end
-            continue
-          }
-        }
-      }
-      i = lit.next
-      continue
+      entries.push(...loaded)
     }
-    if (ch === '`') {
-      i = skipTemplate(text, i)
-      continue
-    }
-    if (/[A-Za-z_$]/.test(ch ?? '')) {
-      let end = i + 1
-      while (end < text.length && /[\w$]/.test(text[end] ?? '')) end++
-      if (text.slice(i, end) === 'rules') {
-        const colon = skipTrivia(text, end)
-        if (text[colon] === ':') {
-          const brace = skipTrivia(text, colon + 1)
-          if (text[brace] === '{') {
-            const blockEnd = skipBraced(text, brace)
-            parseRulesInner(
-              text.slice(brace + 1, blockEnd - 1),
-              rules,
-              warnings
-            )
-            i = blockEnd
-            continue
-          }
-        }
-      }
-      i = end
-      continue
-    }
-    i++
   }
-  return { rules, warnings }
+  const rules = new Map<string, ParsedRule>()
+  if (isPlainObject(value.rules)) {
+    for (const [k, v] of Object.entries(value.rules)) {
+      const parsed = jsonRuleToParsed(v)
+      if (!parsed) {
+        ctx.warnings.push(
+          `规则 '${k}' 的 severity/options 不是合法静态形态，已跳过`
+        )
+        continue
+      }
+      rules.set(k, parsed)
+    }
+  }
+  const ignores: string[] = []
+  const readStrArr = (raw: unknown): string[] => {
+    if (typeof raw === 'string') return [raw]
+    if (Array.isArray(raw))
+      return raw.filter((x): x is string => typeof x === 'string')
+    return []
+  }
+  ignores.push(...readStrArr(value.ignores))
+  ignores.push(...readStrArr(value.ignorePatterns))
+  const files = value.files !== undefined ? readStrArr(value.files) : undefined
+  if (files !== undefined || rules.size > 0 || ignores.length > 0) {
+    entries.push({
+      ...(files !== undefined
+        ? { files: files.length ? files : undefined }
+        : {}),
+      ...(ignores.length ? { ignores } : {}),
+      rules,
+      label: fnLabel
+    })
+  }
+  if (Array.isArray(value.overrides)) {
+    for (const ov of value.overrides) {
+      if (!isPlainObject(ov)) continue
+      const ovFiles = readStrArr(ov.files)
+      const ovRules = new Map<string, ParsedRule>()
+      if (isPlainObject(ov.rules)) {
+        for (const [k, v] of Object.entries(ov.rules)) {
+          const parsed = jsonRuleToParsed(v)
+          if (parsed) ovRules.set(k, parsed)
+          else ctx.warnings.push(`override 规则 '${k}' 无法静态解析，已跳过`)
+        }
+      }
+      if (ovRules.size > 0) {
+        entries.push({
+          ...(ovFiles.length ? { files: ovFiles } : {}),
+          rules: ovRules,
+          label: `${fnLabel}.overrides`
+        })
+      }
+    }
+  }
+  return entries
+}
+
+function loadLocalConfigEntries(
+  spec: string,
+  ctx: ParseContext
+): ConfigEntry[] | null {
+  const candidates: string[] = []
+  const rawAbs =
+    path.isAbsolute(spec) || /^[A-Za-z]:[\\/]/.test(spec)
+      ? spec
+      : path.resolve(path.dirname(ctx.filePath), spec)
+  candidates.push(...resolveCandidateFiles(rawAbs))
+  for (const abs of candidates) {
+    const text = readLocalFile(abs, ctx)
+    if (text === null) continue
+    const cached = ctx.importCache.get(abs)
+    if (cached) return cached
+    if (ctx.stack.has(abs)) {
+      ctx.warnings.push(`本地配置循环引用 '${spec}'，已跳过`)
+      return null
+    }
+    ctx.stack.add(abs)
+    const entries = parseConfigFileText(text, abs, ctx)
+    ctx.stack.delete(abs)
+    ctx.importCache.set(abs, entries)
+    return entries
+  }
+  return null
+}
+
+function resolveImportedEntries(
+  ident: string,
+  ctx: ParseContext,
+  warnings: string[]
+): ConfigEntry[] | null {
+  const info = ctx.imports.get(ident)
+  if (!info) return null
+  if (!info.abs) {
+    warnings.push(
+      `跳过外部预设 '${ident}'（来源 '${info.specifier}'；仅本地文件/JSON 可静态展开）`
+    )
+    return null
+  }
+  const entries = loadLocalConfigEntries(info.abs, ctx)
+  if (!entries) {
+    warnings.push(`无法读取本地预设 '${info.specifier}'（${ident}），已跳过`)
+  }
+  return entries
+}
+
+function parseConfigObject(
+  expr: string,
+  ctx: ParseContext,
+  label: string
+): ConfigEntry[] {
+  const { fields, spreads, end } = parseObjectFields(expr, ctx.warnings)
+  if (end <= 0) return []
+  const entries: ConfigEntry[] = []
+  // extends：本地文件/JSON 静态展开（先于当前对象规则）
+  if (fields.has('extends')) {
+    const raw = fields.get('extends')!
+    const spec = parseLiteralExpression(raw)
+    if (spec.ok) {
+      const specs =
+        typeof spec.value === 'string'
+          ? [spec.value]
+          : Array.isArray(spec.value) &&
+              spec.value.every((x): x is string => typeof x === 'string')
+            ? (spec.value as string[])
+            : []
+      if (specs.length === 0 && spec.value !== undefined) {
+        ctx.warnings.push(`${label}.extends: 仅支持本地路径字符串/字符串数组`)
+      }
+      for (const s of specs) {
+        if (
+          !(
+            s.startsWith('.') ||
+            path.isAbsolute(s) ||
+            /^[A-Za-z]:[\\/]/.test(s)
+          )
+        ) {
+          ctx.warnings.push(`${label}.extends: 非本地预设 '${s}' 跳过`)
+          continue
+        }
+        const loaded = loadLocalConfigEntries(s, ctx)
+        if (loaded) entries.push(...loaded)
+        else
+          ctx.warnings.push(`${label}.extends: 无法解析本地预设 '${s}'，已跳过`)
+      }
+    } else {
+      ctx.warnings.push(`${label}.extends: ${spec.error}，已跳过`)
+    }
+  }
+  // 对象展开（仅支持本地 import 配置对象）
+  for (const spread of spreads) {
+    if (/^[A-Za-z_$][\w$]*$/.test(spread)) {
+      const imported = resolveImportedEntries(spread, ctx, ctx.warnings)
+      if (imported && imported.length === 1 && !imported[0].files) {
+        // 以字段合并方式纳入：通过规则/忽略先入队列（文件作用域对象展开保守 skip）
+        const inherited = imported[0]
+        if (inherited.ignores)
+          entries.push({
+            ignores: inherited.ignores,
+            rules: new Map(),
+            label: `${label} ...${spread}`
+          })
+        if (inherited.rules.size > 0) {
+          // 将继承规则作为当前对象的基底：稍后当前 rules 覆盖
+          fields.set('rules', fields.get('rules') ?? '{}')
+          const merged = new Map(inherited.rules)
+          const local = parseRulesInner(
+            parseObjectFields(fields.get('rules')!, ctx.warnings).end > 0
+              ? fields.get('rules')!.slice(1, -1)
+              : '',
+            merged,
+            ctx.warnings
+          )
+          void local
+          entries.push({ rules: merged, label: `${label} ...${spread}` })
+          fields.delete('rules')
+        }
+        continue
+      }
+    }
+    ctx.warnings.push(`${label}: 跳过无法静态展开的对象展开 ...${spread}`)
+  }
+  const ignores: string[] = []
+  if (fields.has('ignores')) {
+    const arr = stringArrayLiteral(fields.get('ignores')!)
+    if (arr) ignores.push(...arr)
+    else
+      ctx.warnings.push(`${label}.ignores: 需为字符串/字符串数组字面量，已跳过`)
+  }
+  let files: string[] | undefined
+  if (fields.has('files')) {
+    const arr = stringArrayLiteral(fields.get('files')!)
+    if (arr) files = arr
+    else
+      ctx.warnings.push(`${label}.files: 需为字符串/字符串数组字面量，已跳过`)
+  }
+  const rules = new Map<string, ParsedRule>()
+  if (fields.has('rules')) {
+    const raw = fields.get('rules')!
+    const start = skipTrivia(raw, 0)
+    if (raw[start] === '{') {
+      const endBrace = skipBraced(raw, start)
+      if (endBrace > start + 1 && raw[endBrace - 1] === '}') {
+        parseRulesInner(raw.slice(start + 1, endBrace - 1), rules, ctx.warnings)
+      } else {
+        ctx.warnings.push(`${label}.rules: 对象未闭合，已跳过`)
+      }
+    } else if (!raw.slice(start).trim().startsWith('{')) {
+      // 例如 rules: base.rules —— 无法静态展开
+      ctx.warnings.push(`${label}.rules: 非对象字面量，已跳过`)
+    }
+  }
+  if (rules.size > 0 || ignores.length > 0 || files !== undefined) {
+    entries.push({
+      ...(files ? { files } : {}),
+      ...(ignores.length ? { ignores } : {}),
+      rules,
+      label
+    })
+  }
+  return entries
+}
+
+function parseConfigExpression(
+  expr: string,
+  ctx: ParseContext,
+  label: string
+): ConfigEntry[] {
+  const start = skipTrivia(expr, 0)
+  const s = expr.slice(start).trim()
+  if (!s) return []
+  if (s.startsWith('defineConfig(')) {
+    const open = expr.indexOf('(', start)
+    const end = skipBraced(expr, open)
+    if (end > open && expr[end - 1] === ')') {
+      return parseConfigExpression(
+        expr.slice(open + 1, end - 1),
+        ctx,
+        `${label}(defineConfig)`
+      )
+    }
+  }
+  if (s.startsWith('[')) {
+    const end = skipBraced(expr, start)
+    if (end <= start + 1 || expr[end - 1] !== ']') {
+      ctx.warnings.push(`${label}: 数组未闭合，已跳过`)
+      return []
+    }
+    const entries: ConfigEntry[] = []
+    const inner = expr.slice(start + 1, end - 1)
+    const parts = splitTopLevel(inner, ',')
+    parts.forEach((part, i) => {
+      const item = part.slice(skipTrivia(part, 0)).trim()
+      if (!item) return
+      if (item.startsWith('...')) {
+        const spread = item.slice(3).trim()
+        if (/^[A-Za-z_$][\w$]*$/.test(spread)) {
+          const imported = resolveImportedEntries(spread, ctx, ctx.warnings)
+          if (imported) entries.push(...imported)
+          else ctx.warnings.push(`${label}[${i}]: 无法展开预设 ...${spread}`)
+        } else {
+          ctx.warnings.push(
+            `${label}[${i}]: 无法展开预设 ...${spread.slice(0, 40)}`
+          )
+        }
+        return
+      }
+      entries.push(...parseConfigExpression(item, ctx, `${label}[${i}]`))
+    })
+    return entries
+  }
+  if (s.startsWith('{')) {
+    return parseConfigObject(expr.slice(start), ctx, label)
+  }
+  // 标识符/成员预设（仅本地静态 import 支持；外部包/成员链警告跳过）
+  const identMatch = /^([A-Za-z_$][\w$]*)(?:\.[\w$]+)*$/.exec(s)
+  if (identMatch) {
+    if (s.includes('.')) {
+      ctx.warnings.push(
+        `跳过预设表达式 '${s.slice(0, 60)}'（仅支持本地静态文件/JSON 默认导出）`
+      )
+      return []
+    }
+    const imported = resolveImportedEntries(identMatch[1], ctx, ctx.warnings)
+    if (imported) return imported
+    ctx.warnings.push(`跳过无法解析的预设 '${identMatch[1]}'`)
+    return []
+  }
+  if (/^[A-Za-z_$][\w$]*\.[\w$.]+$/.test(s)) {
+    ctx.warnings.push(
+      `跳过预设表达式 '${s.slice(0, 60)}'（仅支持本地静态文件/JSON 默认导出）`
+    )
+    return []
+  }
+  ctx.warnings.push(`跳过无法静态解析的配置项 '${s.slice(0, 60)}'`)
+  return []
+}
+
+function extractRootExpression(text: string): string | null {
+  const m = /(?:export\s+default|module\.exports\s*=)\s*/.exec(text)
+  if (!m) return null
+  const start = skipTrivia(text, m.index + m[0].length)
+  const ch = text[start]
+  let end: number
+  if (ch === '[' || ch === '{' || ch === '(') {
+    end = skipBraced(text, start)
+  } else {
+    // identifier / call（defineConfig([...])）
+    let i = start
+    while (i < text.length && /[\w$]/.test(text[i] ?? '')) i++
+    const afterTrivia = skipTrivia(text, i)
+    if (text[afterTrivia] === '(') {
+      end = skipBraced(text, afterTrivia)
+    } else {
+      end = i
+      while (end < text.length && text[end] !== '\n' && text[end] !== ';') end++
+    }
+  }
+  return text.slice(start, end).trim()
+}
+
+function parseConfigFileText(
+  text: string,
+  filePath: string,
+  parentCtx?: ParseContext
+): ConfigEntry[] {
+  const base: ParseContext = parentCtx ?? {
+    cwd: path.dirname(filePath),
+    filePath,
+    readFile: (abs) => {
+      try {
+        return readFileSync(abs, 'utf8')
+      } catch {
+        return null
+      }
+    },
+    warnings: [],
+    importCache: new Map(),
+    stack: new Set(),
+    imports: new Map()
+  }
+  const ctx: ParseContext = {
+    ...base,
+    filePath,
+    imports: parseImports(text, filePath)
+  }
+  const warnings = ctx.warnings
+  // JSON / JSONC 配置（.eslintrc.json 等，或 JSON 预设文件）
+  const trimmed = text.slice(skipTrivia(text, 0)).trim()
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const value = parseJsonc(trimmed)
+      return parseJsonConfigValue(value, ctx, path.basename(filePath))
+    } catch (e) {
+      // 非 JSON（例如 JS 文件从对象字面量语句开始），回退 JS 解析
+      void e
+    }
+  }
+  const expr = extractRootExpression(text)
+  if (!expr) {
+    warnings.push(
+      `${path.basename(filePath)}: 未找到 export default / module.exports，已跳过`
+    )
+    return []
+  }
+  return parseConfigExpression(expr, ctx, path.basename(filePath))
+}
+
+function buildSetting(parsed: ParsedRule): unknown {
+  if (parsed.hasOptions && parsed.options !== undefined) {
+    return [parsed.severity, parsed.options]
+  }
+  return parsed.severity
 }
 
 function mapRule(source: string, parsed: ParsedRule): EslintRuleMapping {
@@ -524,38 +1242,46 @@ function mapRule(source: string, parsed: ParsedRule): EslintRuleMapping {
     source,
     severity: parsed.severity
   }
-  if (source.startsWith('lintsight/')) {
-    return {
-      ...base,
-      target: source,
-      status: '✅ 直接映射',
-      note: '自有规则，无需迁移'
+  const converted = (target: string, targetNote: string): EslintRuleMapping => {
+    if (!parsed.hasOptions) {
+      return { ...base, target, status: '✅ 直接映射', note: targetNote }
     }
-  }
-  if (source.startsWith('@typescript-eslint/')) {
-    const short = source.slice('@typescript-eslint/'.length)
-    const target = `typescript/${short}`
-    if (parsed.hasOptions) {
+    if (parsed.optionsError) {
       return {
         ...base,
         target,
         status: '🔄 需手写',
-        note: '已映射到 typescript/*，但 options 参数需人工迁移'
-      }
-    }
-    if (TS_RULES.has(short)) {
-      return {
-        ...base,
-        target,
-        status: '✅ 直接映射',
-        note: '映射到 oxlint typescript 插件同名规则（v0 映射表）'
+        note: `${targetNote}；options 无法静态转换：${parsed.optionsError}`
       }
     }
     return {
       ...base,
       target,
+      status: '✅ 直接映射',
+      note: `${targetNote}（options 已静态转换）`,
+      convertedOptions: parsed.options
+    }
+  }
+  if (source.startsWith('lintsight/')) {
+    const row = converted(source, '自有规则，无需迁移')
+    if (!parsed.hasOptions) {
+      return { ...row, note: '自有规则，无需迁移' }
+    }
+    return row
+  }
+  if (source.startsWith('@typescript-eslint/')) {
+    const short = source.slice('@typescript-eslint/'.length)
+    const target = `typescript/${short}`
+    if (TS_RULES.has(short)) {
+      return converted(target, '映射到 oxlint typescript 插件同名规则')
+    }
+    return {
+      ...base,
+      target,
       status: '🔄 需手写',
-      note: '请确认 oxlint typescript 插件已实现该规则'
+      note: parsed.hasOptions
+        ? `请确认 oxlint typescript 插件实现及 options：${parsed.optionsError ?? '需人工确认'}`
+        : '请确认 oxlint typescript 插件已实现该规则'
     }
   }
   const slash = source.indexOf('/')
@@ -570,23 +1296,10 @@ function mapRule(source: string, parsed: ParsedRule): EslintRuleMapping {
         ...base,
         target: coreName,
         status: '🔄 需手写',
-        note: '未在 v0 核心规则映射表，请确认 oxlint 是否支持该规则'
+        note: '未在核心规则映射表，请确认 oxlint 是否支持该规则'
       }
     }
-    if (parsed.hasOptions) {
-      return {
-        ...base,
-        target: coreName,
-        status: '🔄 需手写',
-        note: '规则已映射，但 options 参数需人工迁移'
-      }
-    }
-    return {
-      ...base,
-      target: coreName,
-      status: '✅ 直接映射',
-      note: 'oxlint 内置 core 规则（v0 映射表）'
-    }
+    return converted(coreName, 'oxlint 内置 core 规则')
   }
   const prefix = source.slice(0, slash)
   if (KNOWN_PLUGIN_PREFIXES.has(prefix)) {
@@ -601,27 +1314,77 @@ function mapRule(source: string, parsed: ParsedRule): EslintRuleMapping {
     ...base,
     target: null,
     status: '➖ 无对应',
-    note: 'v0 无对应规则（自定义插件需改写为 lintsight 规则/JS Plugin 或禁用）'
+    note: '无对应规则（自定义插件需改写为 lintsight 规则/JS Plugin 或禁用）'
   }
 }
 
-/** ESLint 配置文本 → 映射报告 + 初版 lintsight 配置（只写入 ✅ 直接映射项） */
-export function migrateFromEslintConfig(text: string): EslintMigrationResult {
-  const { rules, warnings } = extractRules(text)
+/** ESLint 配置文本 → 映射报告 + lintsight v1 配置（含 options 静态转换/files overrides/本地 preset） */
+export function migrateFromEslintConfig(
+  text: string,
+  opts: MigrateOptions = {}
+): EslintMigrationResult {
+  const cwd = opts.cwd ?? process.cwd()
+  const filePath = opts.filePath ?? path.join(cwd, 'eslint.config.js')
+  const readFile =
+    opts.readFile ??
+    ((abs: string) => {
+      try {
+        return readFileSync(abs, 'utf8')
+      } catch {
+        return null
+      }
+    })
+  const ctx: ParseContext = {
+    cwd,
+    filePath,
+    readFile,
+    warnings: [],
+    importCache: new Map(),
+    stack: new Set(),
+    imports: new Map()
+  }
+  ctx.stack.add(filePath)
+  const entries = parseConfigFileText(text, filePath, ctx)
+  ctx.stack.delete(filePath)
+
   const mappings: EslintRuleMapping[] = []
-  const rulesOut: Record<string, 'error' | 'warn' | 'off'> = {}
-  for (const [source, parsed] of rules) {
-    const row = mapRule(source, parsed)
-    mappings.push(row)
-    if (row.status === '✅ 直接映射' && row.target) {
-      rulesOut[row.target] = parsed.severity
+  const globalRules: Record<string, unknown> = {}
+  const overrides = new Map<
+    string,
+    { files: string[]; rules: Record<string, unknown> }
+  >()
+  const ignore: string[] = []
+  for (const entry of entries) {
+    if (entry.ignores) {
+      for (const pat of entry.ignores) {
+        if (!ignore.includes(pat)) ignore.push(pat)
+      }
+    }
+    const mapped: Record<string, unknown> = {}
+    for (const [source, parsed] of entry.rules) {
+      const row = mapRule(source, parsed)
+      mappings.push(row)
+      if (row.status === '✅ 直接映射' && row.target) {
+        mapped[row.target] = buildSetting(parsed)
+      }
+    }
+    if (Object.keys(mapped).length === 0) continue
+    if (entry.files && entry.files.length > 0) {
+      const key = entry.files.join('\u0000')
+      const existing = overrides.get(key)
+      if (existing) {
+        Object.assign(existing.rules, mapped)
+      } else {
+        overrides.set(key, { files: entry.files, rules: mapped })
+      }
+    } else {
+      Object.assign(globalRules, mapped)
     }
   }
-  return {
-    mappings,
-    config: { rules: rulesOut },
-    warnings
-  }
+  const config: LintsightConfig = { rules: globalRules }
+  if (ignore.length > 0) config.ignore = ignore
+  if (overrides.size > 0) config.overrides = [...overrides.values()]
+  return { mappings, config, warnings: ctx.warnings }
 }
 
 export function formatMigrationReport(
@@ -635,7 +1398,7 @@ export function formatMigrationReport(
   }
   for (const m of result.mappings) counts[m.status]++
   const lines: string[] = []
-  lines.push('ESLint → lintsight 迁移报告 (migrate v0)')
+  lines.push('ESLint → lintsight 迁移报告 (migrate v1)')
   if (sourceLabel) lines.push(`source: ${sourceLabel}`)
   lines.push(
     `规则映射：${result.mappings.length} 条（✅ ${counts['✅ 直接映射']} / 🔄 ${counts['🔄 需手写']} / ➖ ${counts['➖ 无对应']}）`
@@ -656,8 +1419,22 @@ export function formatMigrationReport(
     for (const w of result.warnings) lines.push(`- ${w}`)
   }
   lines.push('')
+  const globalCount = Object.keys(result.config.rules ?? {}).length
+  const overrideCount = result.config.overrides?.length ?? 0
   lines.push(
-    `初版配置规则数：${Object.keys(result.config.rules ?? {}).length}（仅写入 ✅ 直接映射项）`
+    `初版配置规则数：${globalCount}（仅写入 ✅ 直接映射项）` +
+      (overrideCount > 0 ? `；overrides：${overrideCount} 组` : '')
   )
+  return lines.join('\n')
+}
+
+/** 未映射/需手写清单（--mapping-report；供人工校准规则映射表） */
+export function formatMappingReport(result: EslintMigrationResult): string {
+  const pending = result.mappings.filter((m) => m.status !== '✅ 直接映射')
+  if (pending.length === 0) return '未映射清单：无（所有规则均 ✅ 直接映射）'
+  const lines = [`未映射/需手写清单（${pending.length} 条）：`]
+  for (const m of pending) {
+    lines.push(`- ${m.source} → ${m.target ?? '-'} [${m.status}] ${m.note}`)
+  }
   return lines.join('\n')
 }

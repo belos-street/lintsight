@@ -6,9 +6,10 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { runPipeline } from '../src/pipeline'
 
-const PROJECT_ROOT = new URL('../../../', import.meta.url).pathname
+const PROJECT_ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 const TMP = `${tmpdir()}/lintsight-pipeline-errors-test`
 
 afterAll(async () => {
@@ -56,6 +57,7 @@ describe('exit code 2 契约（运行错误）', () => {
   })
 
   test('R2 不可读 .vue → 运行错误收敛为 exit 2（异常不得逃逸成 exit 1）', async () => {
+    if (process.platform === 'win32') return
     const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-bad-vue-'))
     const vue = path.join(dir, 'bad.vue')
     try {

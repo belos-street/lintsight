@@ -114,16 +114,28 @@ export function normalizeFilePath(
   filename: string,
   projectRoot: string
 ): string {
-  const root = projectRoot.endsWith('/')
-    ? projectRoot.slice(0, -1)
-    : projectRoot
-  const candidates = filename.startsWith('/')
-    ? [filename]
-    : [`/${filename}`, `${root}/${filename}`]
-  for (const abs of candidates) {
-    if (abs.startsWith(`${root}/`)) return abs.slice(root.length + 1)
+  const toPosix = (p: string) => p.replace(/\\/g, '/')
+  const normalizedFilename = toPosix(filename)
+  const root = toPosix(projectRoot).replace(/\/+$/, '')
+  const winDrive = (p: string) => /^[A-Za-z]:\//.test(p)
+  const startsWithRoot = (abs: string): boolean => {
+    if (abs.length <= root.length || abs[root.length] !== '/') return false
+    const prefix = abs.slice(0, root.length)
+    // Windows 盘符路径大小写不敏感；POSIX 保持大小写敏感
+    return winDrive(root)
+      ? prefix.toLowerCase() === root.toLowerCase()
+      : prefix === root
   }
-  return filename
+  const isAbs =
+    normalizedFilename.startsWith('/') || winDrive(normalizedFilename)
+  const trimmed = isAbs
+    ? normalizedFilename
+    : normalizedFilename.replace(/^\.\/+/, '')
+  const candidates = isAbs ? [trimmed] : [`/${trimmed}`, `${root}/${trimmed}`]
+  for (const abs of candidates) {
+    if (startsWithRoot(abs)) return abs.slice(root.length + 1)
+  }
+  return trimmed
 }
 
 /** M2 type-aware 编排（spike ③ 结论）：tsgolint 对 TS7 已移除的 tsconfig 选项

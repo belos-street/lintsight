@@ -6,7 +6,7 @@
  *
  * 用法：bun run scripts/robustness-smoke.ts [--seed <n>]
  */
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -41,8 +41,10 @@ async function generateProject(dir: string, seed: number): Promise<void> {
   const src = path.join(dir, 'src')
   await mkdir(path.join(src, 'ignored'), { recursive: true })
 
-  // 插件解析：monorepo 形态插件目录（symlink 避免复制构建产物）
-  await symlink(path.join(ROOT, 'plugins'), path.join(dir, 'plugins'), 'dir')
+  // 插件解析：monorepo 形态插件目录（复制小产物，兼容 Windows 无 symlink 权限）
+  await cp(path.join(ROOT, 'plugins'), path.join(dir, 'plugins'), {
+    recursive: true
+  })
 
   // JSONC 配置：注释 + 尾逗号 + 自定义/内置规则 + ignore
   await writeFile(

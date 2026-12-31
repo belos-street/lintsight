@@ -10,6 +10,7 @@
  * T2.6 起：M2 引擎直测纳入门禁（NFR-1 预算 15 万 LOC/s → 万行 ≈67ms）。
  */
 import { mkdir, writeFile, readFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -116,12 +117,77 @@ interface Baseline {
   meanMs: number
   /** M2 引擎直测（T2.6 起）；旧基线无此字段 → 跳过引擎回退检查 */
   engineMeanMs?: number
+  /** O6 warm cache 扫描（默认缓存开启；独立基线/回退门禁） */
+  warmMeanMs?: number
+  /** O6 并发参数对比（--concurrency 1 / 4） */
+  concurrency1Ms?: number
+  concurrency4Ms?: number
   /** O1c import-heavy 引擎场景（可选；旧基线无此字段 → 跳过回退检查） */
   engineInterprocMeanMs?: number
   lines: number
   files: number
   commit: string
   date: string
+}
+
+async function captureCli(args: string[]): Promise<{
+  stdout: string
+  stderr: string
+  code: number
+}> {
+  const proc = Bun.spawn(['bun', 'run', ...args], {
+    cwd: ROOT,
+    stdout: 'pipe',
+    stderr: 'pipe'
+  })
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited
+  ])
+  return { stdout, stderr, code }
+}
+
+async function engineRawOutput(
+  input: string,
+  extraArgs: string[] = []
+): Promise<{ stdout: string; stderr: string; code: number }> {
+  const proc = Bun.spawn(
+    [ENGINE_BIN, '--root', '.bench-corpus', ...extraArgs],
+    {
+      cwd: ROOT,
+      stdin: 'pipe',
+      stdout: 'pipe',
+      stderr: 'pipe'
+    }
+  )
+  void proc.stdin.write(input)
+  void proc.stdin.end()
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited
+  ])
+  return { stdout, stderr, code }
+}
+
+function checkRegression(
+  name: string,
+  value: number,
+  baselineValue: number | undefined,
+  commit: string
+): void {
+  if (baselineValue === undefined) return
+  const delta = (value - baselineValue) / baselineValue
+  const pct = (delta * 100).toFixed(1)
+  console.log(`${name} baseline=${baselineValue}ms  Δ=${pct}%`)
+  if (delta > 0.15) {
+    console.error(
+      `bench: FAIL — ${name} 性能回退 ${pct}% > 15% 门禁（baseline commit ${commit}）`
+    )
+    process.exit(1)
+  }
+  console.log(`bench: ${name} 回退门禁通过`)
 }
 
 /** hyperfine 单次测量（hyperfine 失败直接抛错终止）；stdinFile 走 shell 重定向
@@ -183,9 +249,52 @@ async function main() {
   }
   console.log('bench: 万行库 <10s 达标')
 
+  // —— O6 warm cache 扫描（同一语料二次执行，默认缓存开启）——
+  // 预热一次写入缓存，再探针一次确认命中统计，最后 hyperfine 测 warm 墙钟
+  const warmPrime = await captureCli([
+    'packages/lintsight-cli/src/cli.ts',
+    '--format',
+    'json',
+    '.bench-corpus'
+  ])
+  if (warmPrime.code !== 0 && warmPrime.code !== 1) {
+    console.error(`bench: warm 预热失败 exit=${warmPrime.code}`)
+    process.exit(1)
+  }
+  const warmProbe = await captureCli([
+    'packages/lintsight-cli/src/cli.ts',
+    '--format',
+    'json',
+    '--log-level',
+    'info',
+    '.bench-corpus'
+  ])
+  const warmCacheLine = warmProbe.stderr
+    .split('\n')
+    .find((l) => l.includes('cache: hits='))
+  if (!warmCacheLine || !warmCacheLine.includes(`hits=${FILES} misses=0`)) {
+    console.error(
+      `bench: FAIL — warm cache 探针未全部命中（${warmCacheLine ?? '无 cache 行'}）`
+    )
+    process.exit(1)
+  }
+  const warmMeanMs = await measure(
+    'cli-warm',
+    'bun run packages/lintsight-cli/src/cli.ts --format json .bench-corpus >/dev/null'
+  )
+  console.log(
+    `bench: warm cache ${warmCacheLine.trim()}，warm mean=${Math.round(warmMeanMs)}ms`
+  )
+  if (warmMeanMs >= 10_000) {
+    console.error(`bench: FAIL — warm ${warmMeanMs.toFixed(0)}ms ≥ 10000ms`)
+    process.exit(1)
+  }
+
   // —— M2 引擎直测（T2.6）：NFR-1 预算 15 万 LOC/s → 万行 ≈67ms + spawn 开销 ——
   let engineMeanMs: number | null = null
   let engineInterprocMeanMs: number | null = null
+  let concurrency1Ms: number | null = null
+  let concurrency4Ms: number | null = null
   if (await Bun.file(ENGINE_BIN).exists()) {
     await writeFile(
       path.join(CORPUS_DIR, 'engine-input.json'),
@@ -210,6 +319,44 @@ async function main() {
       `bench: engine ${locPerS.toLocaleString()} LOC/s（NFR-1 预算 150,000）`
     )
     console.log('bench: 引擎直测 <1s 达标')
+
+    // —— O6 并发参数对比（--concurrency 1 vs 4；结果必须逐字节一致） ——
+    const inputText = await readFile(
+      path.join(CORPUS_DIR, 'engine-input.json'),
+      'utf8'
+    )
+    const [baseOut, c1Out, c4Out] = await Promise.all([
+      engineRawOutput(inputText),
+      engineRawOutput(inputText, ['--concurrency', '1']),
+      engineRawOutput(inputText, ['--concurrency', '4'])
+    ])
+    if (
+      baseOut.code !== 0 ||
+      c1Out.code !== 0 ||
+      c4Out.code !== 0 ||
+      baseOut.stdout !== c1Out.stdout ||
+      baseOut.stdout !== c4Out.stdout
+    ) {
+      console.error('bench: FAIL — --concurrency 1/4 输出不一致或运行失败')
+      process.exit(1)
+    }
+    concurrency1Ms = await measure(
+      'engine-c1',
+      `${ENGINE_BIN} --root .bench-corpus --concurrency 1`,
+      { stdinFile: '.bench-corpus/engine-input.json' }
+    )
+    concurrency4Ms = await measure(
+      'engine-c4',
+      `${ENGINE_BIN} --root .bench-corpus --concurrency 4`,
+      { stdinFile: '.bench-corpus/engine-input.json' }
+    )
+    if (concurrency1Ms >= 1_000 || concurrency4Ms >= 1_000) {
+      console.error(
+        `bench: FAIL — concurrency 场景超 1s（c1=${concurrency1Ms.toFixed(0)}ms c4=${concurrency4Ms.toFixed(0)}ms）`
+      )
+      process.exit(1)
+    }
+    console.log('bench: --concurrency 1/4 输出逐字节一致 ✓')
 
     // —— O1c import-heavy 场景（本地导出 helper + 多消费者；摘要不动点/跨文件分析） ——
     const interproc = await ensureInterprocCorpus()
@@ -236,6 +383,35 @@ async function main() {
     )
   }
 
+  // —— O6 场景 D（可选门禁外）：真实语料子集一次冷扫记录，不设门禁 ——
+  const realSubset = [
+    'corpus/repos/dayjs/src',
+    'corpus/repos/zod/src',
+    'corpus/repos/express/lib'
+  ].filter((p) => existsSync(path.join(ROOT, p)))
+  if (realSubset.length > 0) {
+    const start = performance.now()
+    const proc = Bun.spawn(
+      [
+        'bun',
+        'run',
+        'packages/lintsight-cli/src/cli.ts',
+        '--format',
+        'json',
+        '--no-cache',
+        ...realSubset
+      ],
+      { cwd: ROOT, stdout: 'ignore', stderr: 'ignore' }
+    )
+    const realCode = await proc.exited
+    const realMs = Math.round(performance.now() - start)
+    console.log(
+      `bench: real-corpus subset (${realSubset.join(', ')}) ${realMs}ms (exit=${realCode}, 门禁外记录)`
+    )
+  } else {
+    console.log('bench: real-corpus 子集不存在（跳过场景 D，可先 corpus:sync）')
+  }
+
   let commit = 'unknown'
   try {
     const p = Bun.spawn(['git', 'rev-parse', '--short', 'HEAD'], { cwd: ROOT })
@@ -250,6 +426,13 @@ async function main() {
     const baseline: Baseline = {
       meanMs: Math.round(meanMs),
       ...(engineMeanMs !== null ? { engineMeanMs: Math.round(engineMeanMs) } : {}),
+      warmMeanMs: Math.round(warmMeanMs),
+      ...(concurrency1Ms !== null
+        ? { concurrency1Ms: Math.round(concurrency1Ms) }
+        : {}),
+      ...(concurrency4Ms !== null
+        ? { concurrency4Ms: Math.round(concurrency4Ms) }
+        : {}),
       ...(engineInterprocMeanMs !== null
         ? { engineInterprocMeanMs: Math.round(engineInterprocMeanMs) }
         : {}),
@@ -282,39 +465,40 @@ async function main() {
   }
   console.log('bench: 回退门禁通过')
 
-  // 引擎回退检查（T2.6；旧基线无 engineMeanMs → 跳过）
-  if (engineMeanMs !== null && baseline.engineMeanMs !== undefined) {
-    const edelta = (engineMeanMs - baseline.engineMeanMs) / baseline.engineMeanMs
-    const epct = (edelta * 100).toFixed(1)
-    console.log(
-      `engine baseline=${baseline.engineMeanMs}ms  Δ=${epct}%`
+  // O6 warm cache / 并发回退门禁（旧基线无字段则跳过）
+  checkRegression('cli-warm', warmMeanMs, baseline.warmMeanMs, baseline.commit)
+  if (concurrency1Ms !== null) {
+    checkRegression(
+      'engine-c1',
+      concurrency1Ms,
+      baseline.concurrency1Ms,
+      baseline.commit
     )
-    if (edelta > 0.15) {
-      console.error(
-        `bench: FAIL — 引擎性能回退 ${epct}% > 15% 门禁（baseline commit ${baseline.commit}）`
-      )
-      process.exit(1)
-    }
-    console.log('bench: 引擎回退门禁通过')
   }
-  if (
-    engineInterprocMeanMs !== null &&
-    baseline.engineInterprocMeanMs !== undefined
-  ) {
-    const idelta =
-      (engineInterprocMeanMs - baseline.engineInterprocMeanMs) /
-      baseline.engineInterprocMeanMs
-    const ipct = (idelta * 100).toFixed(1)
-    console.log(
-      `engine-interproc baseline=${baseline.engineInterprocMeanMs}ms  Δ=${ipct}%`
+  if (concurrency4Ms !== null) {
+    checkRegression(
+      'engine-c4',
+      concurrency4Ms,
+      baseline.concurrency4Ms,
+      baseline.commit
     )
-    if (idelta > 0.15) {
-      console.error(
-        `bench: FAIL — engine-interproc 性能回退 ${ipct}% > 15% 门禁（baseline commit ${baseline.commit}）`
-      )
-      process.exit(1)
-    }
-    console.log('bench: engine-interproc 回退门禁通过')
+  }
+  // 引擎回退检查（T2.6；旧基线无 engineMeanMs → 跳过）
+  if (engineMeanMs !== null) {
+    checkRegression(
+      'engine',
+      engineMeanMs,
+      baseline.engineMeanMs,
+      baseline.commit
+    )
+  }
+  if (engineInterprocMeanMs !== null) {
+    checkRegression(
+      'engine-interproc',
+      engineInterprocMeanMs,
+      baseline.engineInterprocMeanMs,
+      baseline.commit
+    )
   }
 }
 

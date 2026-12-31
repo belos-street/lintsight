@@ -5,10 +5,11 @@ import { describe, expect, test } from 'bun:test'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { runMigrateCommand } from '../src/migrate'
 
-const CLI_PATH = new URL('../src/cli.ts', import.meta.url).pathname
-const PROJECT_ROOT = new URL('../../../', import.meta.url).pathname
+const CLI_PATH = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
+const PROJECT_ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 
 const ESLINT_CONFIG = `export default [{
   rules: {
@@ -28,8 +29,8 @@ async function withDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   }
 }
 
-describe('migrate v0 CLI', () => {
-  test('报告 + --output 写初版配置；缺失参数/配置返回 2', async () => {
+describe('migrate v1 CLI', () => {
+  test('报告 + --output 写配置 + --mapping-report；缺失参数/配置返回 2', async () => {
     await withDir(async (dir) => {
       await writeFile(path.join(dir, 'eslint.config.mjs'), ESLINT_CONFIG)
       const out: string[] = []
@@ -39,17 +40,28 @@ describe('migrate v0 CLI', () => {
         err: (s: string) => err.push(s)
       }
       const code = await runMigrateCommand(
-        ['--from', 'eslint', '--output', 'lintsight.config.json'],
+        [
+          '--from',
+          'eslint',
+          '--output',
+          'lintsight.config.json',
+          '--mapping-report'
+        ],
         { cwd: dir, io }
       )
       expect(code).toBe(0)
       expect(out.join('\n')).toContain('✅ 直接映射')
-      expect(out.join('\n')).toContain('🔄 需手写')
+      expect(out.join('\n')).toContain('options 已静态转换')
       expect(out.join('\n')).toContain('➖ 无对应')
+      expect(out.join('\n')).toContain('未映射/需手写清单')
+      expect(out.join('\n')).toContain('my-plugin/foo')
       const written = JSON.parse(
         await readFile(path.join(dir, 'lintsight.config.json'), 'utf8')
-      ) as { rules: Record<string, string> }
-      expect(written.rules).toEqual({ eqeqeq: 'error' })
+      ) as { rules: Record<string, unknown> }
+      expect(written.rules).toEqual({
+        eqeqeq: 'error',
+        'no-unused-vars': ['error', { vars: 'all' }]
+      })
 
       // 参数/环境错误 → exit 2
       expect(
@@ -79,10 +91,24 @@ describe('migrate v0 CLI', () => {
       expect(code).toBe(0)
       const parsed = JSON.parse(out.join('\n')) as {
         mappings: { source: string; status: string }[]
-        config: { rules: Record<string, string> }
+        config: { rules: Record<string, unknown> }
       }
       expect(parsed.mappings).toHaveLength(3)
-      expect(parsed.config.rules).toEqual({ eqeqeq: 'error' })
+      expect(parsed.config.rules).toEqual({
+        eqeqeq: 'error',
+        'no-unused-vars': ['error', { vars: 'all' }]
+      })
+
+      const out2: string[] = []
+      const code2 = await runMigrateCommand(
+        ['--from', 'eslint', '--json', '--mapping-report'],
+        { cwd: dir, io: { out: (s) => out2.push(s), err: () => {} } }
+      )
+      expect(code2).toBe(0)
+      const parsed2 = JSON.parse(out2.join('\n')) as {
+        unmapped: { source: string }[]
+      }
+      expect(parsed2.unmapped.map((m) => m.source)).toEqual(['my-plugin/foo'])
 
       const empty = await mkdtemp(
         path.join(tmpdir(), 'lintsight-migrate-empty-')
