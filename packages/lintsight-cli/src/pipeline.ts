@@ -7,6 +7,7 @@
  * （fix 需要完整诊断面才能发现可修复项，且 fix 会改写文件使缓存失真）。
  */
 import path from 'node:path'
+import { existsSync } from 'node:fs'
 import { readdir, stat, unlink } from 'node:fs/promises'
 import pkg from '../package.json'
 import { runOxlint } from './oxlint-bridge'
@@ -119,29 +120,233 @@ function isPathInside(rootAbs: string, abs: string): boolean {
   )
 }
 
-/** O7 显示路径口径：项目根内 → 相对 cwd POSIX；项目根外 → 相对输入扫描根 POSIX */
-function displayRelativePath(
-  abs: string,
-  cwd: string,
-  roots: readonly string[]
-): string {
-  const relCwd = path.relative(cwd, abs)
-  if (
-    relCwd !== '' &&
-    relCwd !== '..' &&
-    !relCwd.startsWith(`..${path.sep}`) &&
-    !path.isAbsolute(relCwd)
-  ) {
-    return relCwd.split(path.sep).join('/')
-  }
-  let best: string | null = null
-  for (const root of roots) {
-    if (isPathInside(root, abs) && (!best || root.length > best.length)) {
-      best = root
+function isPathInsideOrEqual(rootAbs: string, abs: string): boolean {
+  return (
+    path.resolve(rootAbs) === path.resolve(abs) || isPathInside(rootAbs, abs)
+  )
+}
+
+const toPosixDisplay = (p: string): string => p.split(path.sep).join('/')
+
+/** 为外部扫描根生成唯一短标签：basename 唯一时用 basename，否则用相对公共祖先路径 */
+function buildRootLabels(roots: readonly string[]): Map<string, string> {
+  const labels = new Map<string, string>()
+  if (roots.length === 0) return labels
+  const basenames = roots.map((r) => path.basename(r) || 'root')
+  let candidates = basenames
+  if (new Set(basenames).size !== basenames.length) {
+    const split = (p: string) => {
+      const abs = path.resolve(p)
+      const root = path.parse(abs).root
+      return {
+        root,
+        segs: abs.slice(root.length).split(path.sep).filter(Boolean)
+      }
+    }
+    const parts = roots.map(split)
+    const sameRoot = parts.every(
+      (p) => p.root.toLowerCase() === parts[0].root.toLowerCase()
+    )
+    if (sameRoot) {
+      const common: string[] = []
+      for (let i = 0; i < parts[0].segs.length; i++) {
+        const seg = parts[0].segs[i]
+        if (
+          parts.every(
+            (p) =>
+              p.segs[i] !== undefined &&
+              p.segs[i].toLowerCase() === seg.toLowerCase()
+          )
+        ) {
+          common.push(seg)
+        } else {
+          break
+        }
+      }
+      const ancestor = path.join(parts[0].root, ...common)
+      candidates = roots.map((r) => {
+        const rel = toPosixDisplay(path.relative(ancestor, r))
+        return rel &&
+          rel !== '.' &&
+          !rel.startsWith('..') &&
+          !path.isAbsolute(rel)
+          ? rel
+          : path.basename(r) || 'root'
+      })
     }
   }
-  if (best) return path.relative(best, abs).split(path.sep).join('/')
-  return abs.replace(/\\/g, '/')
+  const used = new Set<string>()
+  roots.forEach((root, i) => {
+    let label = candidates[i] || path.basename(root) || 'root'
+    if (used.has(label)) {
+      const base = label
+      let n = 2
+      while (used.has(`${base}#${n}`)) n++
+      label = `${base}#${n}`
+    }
+    used.add(label)
+    labels.set(root, label)
+  })
+  return labels
+}
+
+/** O7 显示路径口径（多外部根无碰撞）：
+ * - 项目根内 → 相对 cwd POSIX；
+ * - 项目根外单根 → 相对扫描根 POSIX（显式外部文件 = basename）；
+ * - 多外部根或碰撞（含与 cwd 文件同名）→ `<root标签>/<相对扫描根>`，保证 storeRel 唯一。 */
+function buildDisplayPaths(
+  files: readonly string[],
+  cwd: string,
+  roots: readonly string[]
+): Map<string, string> {
+  const result = new Map<string, string>()
+  const cwdAbs = path.resolve(cwd)
+  const sortedRoots = [...new Set(roots.map((r) => path.resolve(r)))].sort()
+  const externalRoots = sortedRoots.filter(
+    (r) => !isPathInsideOrEqual(cwdAbs, r)
+  )
+  const labels = buildRootLabels(externalRoots)
+  const usePrefix = externalRoots.length > 1
+  const infos = [...new Set(files)].sort().map((abs) => {
+    const relCwd = path.relative(cwdAbs, abs)
+    if (
+      relCwd !== '' &&
+      relCwd !== '..' &&
+      !relCwd.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relCwd)
+    ) {
+      return {
+        abs,
+        inCwd: true,
+        root: null as string | null,
+        rel: toPosixDisplay(relCwd)
+      }
+    }
+    let best: string | null = null
+    for (const root of sortedRoots) {
+      if (
+        isPathInside(root, abs) &&
+        (!best ||
+          root.length > best.length ||
+          (root.length === best.length && root > best))
+      ) {
+        best = root
+      }
+    }
+    if (!best) {
+      return {
+        abs,
+        inCwd: false,
+        root: null,
+        rel: abs.replace(/\\/g, '/')
+      }
+    }
+    return {
+      abs,
+      inCwd: false,
+      root: best,
+      rel: toPosixDisplay(path.relative(best, abs))
+    }
+  })
+  const used = new Set<string>()
+  for (const info of infos) {
+    if (info.inCwd) {
+      result.set(info.abs, info.rel)
+      used.add(info.rel)
+    }
+  }
+  for (const info of infos) {
+    if (info.inCwd) continue
+    let candidate = info.rel
+    if (info.root) {
+      const label = labels.get(info.root) ?? path.basename(info.root)
+      const prefixed = `${label}/${info.rel}`
+      if (usePrefix || used.has(candidate)) candidate = prefixed
+      if (used.has(candidate)) {
+        candidate = `external/${label}/${info.rel}`
+        let n = 2
+        while (used.has(candidate)) {
+          candidate = `external/${n}/${label}/${info.rel}`
+          n++
+        }
+      }
+    }
+    if (used.has(candidate)) {
+      const base = candidate
+      let n = 2
+      while (used.has(candidate)) candidate = `${base}#${n++}`
+    }
+    used.add(candidate)
+    result.set(info.abs, candidate)
+  }
+  return result
+}
+
+function findGitRoot(startAbs: string): string | null {
+  let cur = path.resolve(startAbs)
+  for (;;) {
+    if (existsSync(path.join(cur, '.git'))) return cur
+    const parent = path.dirname(cur)
+    if (parent === cur) return null
+    cur = parent
+  }
+}
+
+/** 扫描根的 `.gitignore` 匹配根：优先 git 仓库根；否则 cwd（若扫描根位于 cwd 内）或扫描根自身 */
+function resolveMatchRoot(scanRootAbs: string, cwd: string): string {
+  const gitRoot = findGitRoot(scanRootAbs)
+  if (gitRoot) return gitRoot
+  const cwdAbs = path.resolve(cwd)
+  if (isPathInsideOrEqual(cwdAbs, scanRootAbs)) return cwdAbs
+  return path.resolve(scanRootAbs)
+}
+
+/** 加载扫描根祖先链上的 `.gitignore`（从 matchRoot 到扫描根父目录），baseDir 相对 matchRoot。
+ * 显式扫描根若被某个祖先 `.gitignore` 整目录忽略 → 跳过该文件规则（显式输入优先，不静默清空）。 */
+async function loadAncestorGitignoreRules(
+  scanRootAbs: string,
+  matchRootAbs: string
+): Promise<GitignoreRule[]> {
+  const rel = toPosixPath(path.relative(matchRootAbs, scanRootAbs))
+  if (!rel || rel === '.' || rel === '..' || rel.startsWith('../')) return []
+  const segments = rel.split('/')
+  const descriptors: { abs: string; baseDir: string; rootRel: string }[] = []
+  let curAbs = matchRootAbs
+  let curRel = ''
+  for (let i = 0; i < segments.length; i++) {
+    descriptors.push({
+      abs: curAbs,
+      baseDir: curRel,
+      rootRel: segments.slice(i).join('/')
+    })
+    curAbs = path.join(curAbs, segments[i])
+    curRel = curRel ? `${curRel}/${segments[i]}` : segments[i]
+  }
+  const texts = await Promise.all(
+    descriptors.map(async (d) => {
+      try {
+        const file = Bun.file(path.join(d.abs, '.gitignore'))
+        return (await file.exists()) ? await file.text() : null
+      } catch (e) {
+        // 不可读 .gitignore fail-open
+        void e
+        return null
+      }
+    })
+  )
+  const rules: GitignoreRule[] = []
+  for (let i = 0; i < descriptors.length; i++) {
+    const text = texts[i]
+    if (text === null) continue
+    const d = descriptors[i]
+    const parsed = parseGitignore(text, d.baseDir)
+    if (parsed.length > 0 && matchesGitignore(parsed, d.rootRel, true)) {
+      // 显式扫描根被祖先 .gitignore 整目录忽略 → 跳过该文件规则（显式根不被清空）
+      continue
+    }
+    rules.push(...parsed)
+  }
+  return rules
 }
 
 export interface LintsightReport {
@@ -222,6 +427,7 @@ async function collectFiles(
   const walkDir = async (
     dirAbs: string,
     relDir: string,
+    relMatchDir: string,
     inherited: readonly GitignoreRule[]
   ): Promise<{ files: string[]; ignored: number }> => {
     const entries = await readdir(dirAbs, { withFileTypes: true })
@@ -232,7 +438,7 @@ async function collectFiles(
       if (gi) {
         try {
           const text = await Bun.file(path.join(dirAbs, '.gitignore')).text()
-          rules = [...inherited, ...parseGitignore(text, relDir)]
+          rules = [...inherited, ...parseGitignore(text, relMatchDir)]
         } catch (e) {
           // 不可读 .gitignore fail-open：该文件规则跳过
           void e
@@ -241,27 +447,28 @@ async function collectFiles(
     }
     const files: string[] = []
     let ignoredCount = 0
-    const subdirs: [string, string][] = []
+    const subdirs: [string, string, string][] = []
     for (const entry of entries) {
       // .gitignore 已显式读取；其余隐藏文件/目录保持原 Bun.Glob（默认 dot=false）语义跳过
       if (entry.name.startsWith('.')) continue
       const abs = path.join(dirAbs, entry.name)
       const rel = relDir ? `${relDir}/${entry.name}` : entry.name
+      const relMatch = relMatchDir ? `${relMatchDir}/${entry.name}` : entry.name
       // O7：目录遍历不跟随 symlink（防循环/越界；显式 symlink 文件输入仍由 stat 处理）
       if (entry.isSymbolicLink()) continue
       if (entry.isDirectory()) {
         if (IGNORED_DIRS.has(entry.name)) continue
-        if (useGitignore && matchesGitignore(rules, rel, true)) {
+        if (useGitignore && matchesGitignore(rules, relMatch, true)) {
           ignoredCount++
           continue
         }
-        subdirs.push([abs, rel])
+        subdirs.push([abs, rel, relMatch])
         continue
       }
       if (!entry.isFile()) continue
       if (isInPlaceVirtualPath(rel)) continue
       if (!SCAN_EXTS.has(path.extname(entry.name))) continue
-      if (useGitignore && matchesGitignore(rules, rel, false)) {
+      if (useGitignore && matchesGitignore(rules, relMatch, false)) {
         ignoredCount++
         continue
       }
@@ -272,7 +479,7 @@ async function collectFiles(
       files.push(abs)
     }
     const nested = await Promise.all(
-      subdirs.map(([abs, rel]) => walkDir(abs, rel, rules))
+      subdirs.map(([abs, rel, relMatch]) => walkDir(abs, rel, relMatch, rules))
     )
     for (const res of nested) {
       files.push(...res.files)
@@ -300,7 +507,16 @@ async function collectFiles(
       }
       if (!st.isDirectory()) throw new Error(`unsupported input type: ${input}`)
       roots.push(abs)
-      return walkDir(abs, '', [])
+      if (!useGitignore) return walkDir(abs, '', '', [])
+      const matchRoot = resolveMatchRoot(abs, cwd)
+      const ancestorRules = await loadAncestorGitignoreRules(abs, matchRoot)
+      const relMatchRoot = toPosixPath(path.relative(matchRoot, abs))
+      return walkDir(
+        abs,
+        '',
+        relMatchRoot === '.' ? '' : relMatchRoot,
+        ancestorRules
+      )
     })
   )
   const files = [...new Set(groups.flatMap((g) => g.files))].sort()
@@ -326,6 +542,8 @@ export interface PipelineOptions {
   includeSuppressed?: boolean
   /** O7：是否读取 .gitignore（缺省跟随配置，默认 true；CLI --no-gitignore 关闭） */
   useGitignore?: boolean
+  /** 环境变量覆盖（测试注入 OXLINT_BIN / OXLINT_ENGINE_BIN；缺省 process.env） */
+  env?: Record<string, string | undefined>
 }
 
 /** 运行错误统一出口（M1-DR3）：任何未预期异常（IO/权限/虚拟化/写盘）都必须收敛为
@@ -465,17 +683,19 @@ async function runPipelineInner(
   // storeRel = 诊断归属显示路径（vue 回映射后的原路径；O7 外部根相对扫描根）
   // rawKey = oxlint/引擎交互路径（项目内相对 cwd；外部绝对，避免 cwd 根错位）
   const rawKeyOf = (abs: string) => normalizeFilePath(abs, cwd)
+  const displayPaths = buildDisplayPaths(files, cwd, scanRoots)
   const units = [
     ...passthrough.map((abs) => ({
       scanAbs: abs,
       contentAbs: abs,
-      storeRel: displayRelativePath(abs, cwd, scanRoots),
+      storeRel: displayPaths.get(abs) ?? normalizeFilePath(abs, cwd),
       rawKey: rawKeyOf(abs)
     })),
     ...vues.map((v) => ({
       scanAbs: v.virtualAbs,
       contentAbs: v.originalAbs,
-      storeRel: displayRelativePath(v.originalAbs, cwd, scanRoots),
+      storeRel:
+        displayPaths.get(v.originalAbs) ?? v.originalRel.replace(/\\/g, '/'),
       rawKey: rawKeyOf(v.virtualAbs)
     }))
   ]
@@ -536,7 +756,7 @@ async function runPipelineInner(
       units.map(async (u) => {
         const hash = await sha256Content(u.contentAbs)
         if (hash !== null) {
-          const key = createCacheKey(cacheCtx, hash)
+          const key = createCacheKey(cacheCtx, hash, u.storeRel)
           const entry = await readCacheEntry(cacheCtx, key)
           if (entry) {
             hits++
@@ -590,7 +810,8 @@ async function runPipelineInner(
             cwd,
             config: oxlintrcPath,
             fix: opts.fix,
-            typeAware
+            typeAware,
+            env: opts.env
           }
         )
       } catch (e) {
@@ -605,7 +826,8 @@ async function runPipelineInner(
           {
             cwd,
             config: oxlintrcPath,
-            fix: opts.fix
+            fix: opts.fix,
+            env: opts.env
           }
         )
         logger.warn(
@@ -680,7 +902,8 @@ async function runPipelineInner(
         arch,
         tsPaths,
         logger,
-        concurrency: opts.concurrency
+        concurrency: opts.concurrency,
+        env: opts.env
       }
     )
     if (engineResult.degraded) {

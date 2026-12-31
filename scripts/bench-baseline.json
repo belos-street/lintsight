@@ -1,12 +1,13 @@
 {
-  "meanMs": 201,
-  "engineMeanMs": 9,
-  "warmMeanMs": 73,
-  "concurrency1Ms": 21,
-  "concurrency4Ms": 11,
-  "engineInterprocMeanMs": 8,
+  "meanMs": 204.6,
+  "engineMeanMs": 8.9,
+  "warmMeanMs": 70.9,
+  "concurrency1Ms": 20.9,
+  "concurrency4Ms": 11.4,
+  "engineInterprocMeanMs": 8.2,
+  "platform": "darwin-arm64",
   "lines": 10700,
   "files": 100,
-  "commit": "b2ab9d2",
+  "commit": "ae6c247",
   "date": "2026-12-31"
 }

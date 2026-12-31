@@ -228,6 +228,71 @@ module.exports = [base, { rules: { semi: 'off' } }]`
     expect(validateConfig(r2.config).ok).toBeTrue()
   })
 
+  test('对象 spread 合并保留 rules 与 files 作用域；尾随逗号与 Unicode 转义', async () => {
+    const dir = path.join(TMP, 'spread')
+    await Bun.write(
+      path.join(dir, 'shared.js'),
+      `export default { rules: { eqeqeq: 'error', 'no-var': 'warn' } }`
+    )
+    const text = `import shared from './shared.js'
+export default [{
+  files: ['**/*.ts'],
+  ...shared,
+  rules: { 'prefer-const': ['warn', { destructuring: 'all' },], },
+}]`
+    const r = migrateFromEslintConfig(text, {
+      cwd: dir,
+      filePath: path.join(dir, 'eslint.config.js')
+    })
+    expect(r.warnings).toEqual([])
+    expect(r.config.rules ?? {}).toEqual({})
+    expect(r.config.overrides).toEqual([
+      {
+        files: ['**/*.ts'],
+        rules: {
+          eqeqeq: 'error',
+          'no-var': 'warn',
+          'prefer-const': ['warn', { destructuring: 'all' }]
+        }
+      }
+    ])
+    expect(validateConfig(r.config).ok).toBeTrue()
+
+    // spread 在显式 rules 之后 → spread 规则覆盖同名（源码顺序）
+    const r2 = migrateFromEslintConfig(
+      `import shared from './shared.js'
+export default [{
+  files: ['**/*.ts'],
+  rules: { eqeqeq: 'off', 'prefer-const': 'warn' },
+  ...shared
+}]`,
+      { cwd: dir, filePath: path.join(dir, 'eslint.config.js') }
+    )
+    expect(r2.config.overrides![0].rules).toEqual({
+      eqeqeq: 'error',
+      'no-var': 'warn',
+      'prefer-const': 'warn'
+    })
+
+    // \uXXXX / \u{...} / \xXX 转义解析（规则名与 options 字符串）
+    const r3 = migrateFromEslintConfig(`export default [{
+      rules: {
+        'no-var': '\\u0065rror',
+        'prefer-const': ['warn', { destructuring: '\\u{61}ll', ignoreReadBeforeAssign: true }],
+        'no-unused-vars': ['warn', { vars: '\\x61ll' }]
+      }
+    }]`)
+    expect(r3.config.rules).toEqual({
+      'no-var': 'error',
+      'prefer-const': [
+        'warn',
+        { destructuring: 'all', ignoreReadBeforeAssign: true }
+      ],
+      'no-unused-vars': ['warn', { vars: 'all' }]
+    })
+    expect(r3.warnings).toEqual([])
+  })
+
   test('空配置/无 rules → 空映射不报错；报告格式可读', () => {
     const r = migrateFromEslintConfig('export default []')
     expect(r.mappings).toEqual([])

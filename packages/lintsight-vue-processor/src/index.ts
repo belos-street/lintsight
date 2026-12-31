@@ -18,6 +18,7 @@
  *
  * 明确不做（M1 边界）：template 深度分析；多块内容合并（取一弃余）。
  */
+import path from 'node:path'
 
 export interface VirtualVueFile {
   /** 原 .vue 相对项目根路径（POSIX） */
@@ -150,12 +151,15 @@ export async function virtualizeVue(
   const { block, warnings } = selectScriptBlock(source)
   if (!block) return null
 
-  const root = projectRoot.endsWith('/')
-    ? projectRoot.slice(0, -1)
-    : projectRoot
-  const originalRel = vueAbsPath.startsWith(`${root}/`)
-    ? vueAbsPath.slice(root.length + 1)
-    : vueAbsPath
+  const rel = path.relative(projectRoot, vueAbsPath)
+  const inside =
+    rel !== '' &&
+    rel !== '..' &&
+    !rel.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(rel)
+  const originalRel = inside
+    ? rel.split(path.sep).join('/')
+    : vueAbsPath.replace(/\\/g, '/')
   const suffix = `lintsight-${process.pid}-${virtualSeq++}`
   const virtualAbs = `${vueAbsPath}.${suffix}.${block.lang}`
   const virtualRel = `${originalRel}.${suffix}.${block.lang}`
@@ -231,12 +235,12 @@ const GITIGNORE_BLOCK = `${GITIGNORE_MARKER} (auto-generated)
  * 本条目时幂等追加；不主动创建 .gitignore（避免副作用面扩大）。
  */
 export async function ensureGitignore(projectRoot: string): Promise<boolean> {
-  const path = `${projectRoot}/.gitignore`
-  const file = Bun.file(path)
+  const gitignorePath = path.join(projectRoot, '.gitignore')
+  const file = Bun.file(gitignorePath)
   if (!(await file.exists())) return false
   const content = await file.text()
   if (content.includes(GITIGNORE_MARKER)) return false
   const sep = content.length > 0 && !content.endsWith('\n') ? '\n' : ''
-  await Bun.write(path, `${content}${sep}\n${GITIGNORE_BLOCK}`)
+  await Bun.write(gitignorePath, `${content}${sep}\n${GITIGNORE_BLOCK}`)
   return true
 }

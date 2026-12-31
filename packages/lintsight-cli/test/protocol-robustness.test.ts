@@ -21,16 +21,6 @@ afterAll(async () => {
   await rm(TMP, { recursive: true, force: true })
 })
 
-function setEnv(name: string, value: string | undefined): () => void {
-  const prev = process.env[name]
-  if (value === undefined) delete process.env[name]
-  else process.env[name] = value
-  return () => {
-    if (prev === undefined) delete process.env[name]
-    else process.env[name] = prev
-  }
-}
-
 /** sh 单引号转义（假脚本快速启动：避免每个用例付 Bun 启动成本） */
 function shQuote(s: string): string {
   return `'${s.replaceAll("'", "'\\''")}'`
@@ -230,17 +220,13 @@ describe.skipIf(POSIX_ONLY)('O5 runEngine 假脚本协议边界', () => {
     opts: { timeoutMs?: number } = {}
   ): Promise<{ result: Awaited<ReturnType<typeof runEngine>>; ms: number }> {
     const bin = await shellScript(name, body)
-    const restore = setEnv('OXLINT_ENGINE_BIN', bin)
     const start = Date.now()
-    try {
-      const result = await runEngine(['a.ts'], {
-        cwd: TMP,
-        timeoutMs: opts.timeoutMs
-      })
-      return { result, ms: Date.now() - start }
-    } finally {
-      restore()
-    }
+    const result = await runEngine(['a.ts'], {
+      cwd: TMP,
+      timeoutMs: opts.timeoutMs,
+      env: { OXLINT_ENGINE_BIN: bin }
+    })
+    return { result, ms: Date.now() - start }
   }
 
   test('空输出/无 summary/多 summary/summary 后有记录 → degraded', async () => {
@@ -334,22 +320,17 @@ describe.skipIf(POSIX_ONLY)(
         }))
       )
       for (const { name, bin, dir } of prepared) {
-        const restore = setEnv('OXLINT_BIN', bin)
-        try {
-          // 顺序执行：OXLINT_BIN 是进程级环境变量，不能并行切换
-          // oxlint-disable-next-line no-await-in-loop
-          const single = await runOxlint(['a.ts'], { cwd: dir })
-          expect(single.output, name).toBeNull()
-          expect(single.ok, name).toBe(true)
+        const env = { OXLINT_BIN: bin }
+        // oxlint-disable-next-line no-await-in-loop
+        const single = await runOxlint(['a.ts'], { cwd: dir, env })
+        expect(single.output, name).toBeNull()
+        expect(single.ok, name).toBe(true)
 
-          // oxlint-disable-next-line no-await-in-loop
-          const r = await runPipeline(['.'], { cwd: dir, cache: false })
-          expect(r.exitCode, name).toBe(2)
-          expect(r.report, name).toBeNull()
-          expect(r.error, name).toContain('oxlint runtime failure')
-        } finally {
-          restore()
-        }
+        // oxlint-disable-next-line no-await-in-loop
+        const r = await runPipeline(['.'], { cwd: dir, cache: false, env })
+        expect(r.exitCode, name).toBe(2)
+        expect(r.report, name).toBeNull()
+        expect(r.error, name).toContain('oxlint runtime failure')
       }
     })
 
@@ -359,23 +340,19 @@ describe.skipIf(POSIX_ONLY)(
         "head -c 524288 /dev/zero | tr '\\0' e >&2; exit 2"
       )
       const dir = await project('ox-huge-stderr')
-      const restore = setEnv('OXLINT_BIN', bin)
-      try {
-        const start = Date.now()
-        const single = await runOxlint(['a.ts'], { cwd: dir })
-        expect(single.ok).toBe(false)
-        expect(single.exitCode).toBe(2)
-        expect(single.output).toBeNull()
-        expect(single.stderr.length).toBeGreaterThanOrEqual(512 * 1024)
-        expect(Date.now() - start).toBeLessThan(3000)
+      const env = { OXLINT_BIN: bin }
+      const start = Date.now()
+      const single = await runOxlint(['a.ts'], { cwd: dir, env })
+      expect(single.ok).toBe(false)
+      expect(single.exitCode).toBe(2)
+      expect(single.output).toBeNull()
+      expect(single.stderr.length).toBeGreaterThanOrEqual(512 * 1024)
+      expect(Date.now() - start).toBeLessThan(3000)
 
-        const r = await runPipeline(['.'], { cwd: dir, cache: false })
-        expect(r.exitCode).toBe(2)
-        expect(r.report).toBeNull()
-        expect(r.error).toContain('exit=2')
-      } finally {
-        restore()
-      }
+      const r = await runPipeline(['.'], { cwd: dir, cache: false, env })
+      expect(r.exitCode).toBe(2)
+      expect(r.report).toBeNull()
+      expect(r.error).toContain('exit=2')
     })
 
     test('O5 回归：非 UTF-8 文件（oxlint 输出无 filename 诊断）不崩溃，正常文件继续', async () => {
@@ -410,17 +387,15 @@ describe.skipIf(POSIX_ONLY)(
         `head -c 524288 /dev/zero | tr '\\0' w >&2; printf '%s' '{"number_of_files":1,"diagnostics":[]}'`
       )
       const dir = await project('ox-huge-stderr-valid')
-      const restore = setEnv('OXLINT_BIN', bin)
-      try {
-        const start = Date.now()
-        const single = await runOxlint(['a.ts'], { cwd: dir })
-        expect(single.ok).toBe(true)
-        expect(single.output).not.toBeNull()
-        expect(single.output!.number_of_files).toBe(1)
-        expect(Date.now() - start).toBeLessThan(3000)
-      } finally {
-        restore()
-      }
+      const start = Date.now()
+      const single = await runOxlint(['a.ts'], {
+        cwd: dir,
+        env: { OXLINT_BIN: bin }
+      })
+      expect(single.ok).toBe(true)
+      expect(single.output).not.toBeNull()
+      expect(single.output!.number_of_files).toBe(1)
+      expect(Date.now() - start).toBeLessThan(3000)
     })
   }
 )

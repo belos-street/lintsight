@@ -229,8 +229,11 @@ export function missingEngineRules(reported: readonly string[]): string[] {
   return expectedEngineRules().filter((id) => !reported.includes(id))
 }
 
-export function resolveEngineBin(cwd: string = process.cwd()): string | null {
-  if (process.env.OXLINT_ENGINE_BIN) return process.env.OXLINT_ENGINE_BIN
+export function resolveEngineBin(
+  cwd: string = process.cwd(),
+  env: Record<string, string | undefined> = process.env
+): string | null {
+  if (env.OXLINT_ENGINE_BIN) return env.OXLINT_ENGINE_BIN
   const bases = [
     path.join(cwd, 'node_modules/.bin/lintsight-engine'),
     fileURLToPath(
@@ -359,10 +362,12 @@ export async function runEngine(
     timeoutMs?: number
     /** 引擎文件级并行线程数（原 --concurrency）；缺省引擎默认全核 */
     concurrency?: number
+    /** 环境变量覆盖（测试注入 OXLINT_ENGINE_BIN，避免并发测试共享 process.env 串扰） */
+    env?: Record<string, string | undefined>
   } = {}
 ): Promise<EngineRunResult> {
   const cwd = opts.cwd ?? process.cwd()
-  const bin = resolveEngineBin(cwd)
+  const bin = resolveEngineBin(cwd, opts.env)
   if (!bin || files.length === 0) {
     return { diagnostics: null, degraded: false }
   }

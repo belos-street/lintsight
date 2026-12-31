@@ -1,7 +1,7 @@
 # O7 · 扫描面治理（`.gitignore` / 外部路径 / 去重）
 
 > 优先级：P2 · 预估：3~5 人日 · 依赖：无
-> 现状：✅ **已完成（2026-12-31）**——设计/决策见 [docs/design/scan-scope-v0.1.md](../design/scan-scope-v0.1.md)；`.gitignore` 默认启用（目录剪枝/嵌套/取反/优先级）、config `useGitignore`/CLI `--no-gitignore`、外部路径相对扫描根、多输入去重、symlink 安全；语料漂移已归因并重建基线。
+> 现状：✅ **已完成（2026-12-31）**——设计/决策见 [docs/design/scan-scope-v0.1.md](../design/scan-scope-v0.1.md)；`.gitignore` 默认启用（目录剪枝/嵌套/取反/优先级/父级祖先链与显式根豁免）、config `useGitignore`/CLI `--no-gitignore`、外部路径相对扫描根、多外部根碰撞消歧、多输入去重、symlink 安全；语料漂移（4 诊断文件 + 6 零诊断文件）已完整归因并重建基线。
 
 ## 1. 目标
 

@@ -2,13 +2,13 @@
  * lintsight migrate v1（FR-502 / O8）：eslint.config.* / .eslintrc.json（静态文本）
  * → 规则等价映射报告 + 初版 lintsight.config.json。
  *
- * v0 边界（明确不做 / 不承诺）：
+ * 能力与边界：
  * - 静态解析，不执行配置 JS（安全 + 不依赖用户项目 node_modules）；
- * - 只迁移 rules 顶层/嵌套对象字面量，无法求值的展开 `...preset.rules` 记 warning；
- * - 映射表为 v0 内置清单（常见 ESLint core / @typescript-eslint 规则 + 已知插件前缀），
- *   未命中项标 🔄/➖ 供人工确认，不臆造等价关系；
- * - 选项对象不自动转 JSON：带 options 的规则标 🔄 并只保留源规则信息（初版配置不写入）；
- * - 不做 files/ignores 作用域拆分（多条 config 对象中同名规则取最后出现值，并告警）。
+ * - 对象字面量/JSONC：rule options 对象字面量静态转 JSON（无法静态转换标 🔄 + 原因）；
+ * - `files` 作用域 → overrides；`ignores`/`ignorePatterns` → config.ignore；
+ * - 本地 `extends` 与本地 import/require 默认导出 preset 静态展开（对象 spread 合并保留作用域）；
+ * - 映射表内置常见 ESLint core / @typescript-eslint 规则 + 已知插件前缀，未命中项标 🔄/➖；
+ * - 不执行/静态求值任意 JS 表达式；外部包 preset、动态 spread 记 warning 跳过。
  */
 import path from 'node:path'
 import { readFileSync } from 'node:fs'
@@ -316,6 +316,82 @@ function skipRegex(text: string, i: number): number {
   return i
 }
 
+/** 解析 `\` 起的 JS 转义（字符串/模板共用）：支持常见转义、\xHH、\uHHHH/\u{...}、续行与 legacy octal */
+function readEscapeSequence(
+  text: string,
+  i: number
+): { value: string; next: number } | null {
+  if (text[i] !== '\\') return null
+  if (i + 1 >= text.length) return null
+  const ch = text[i + 1]
+  if (ch === '\r') {
+    return { value: '', next: text[i + 2] === '\n' ? i + 3 : i + 2 }
+  }
+  if (ch === '\n') return { value: '', next: i + 2 }
+  const simple: Record<string, string> = {
+    n: '\n',
+    r: '\r',
+    t: '\t',
+    b: '\b',
+    f: '\f',
+    v: '\v',
+    '0': '\0',
+    '\\': '\\',
+    "'": "'",
+    '"': '"',
+    '`': '`'
+  }
+  if (Object.prototype.hasOwnProperty.call(simple, ch)) {
+    if (ch === '0' && /[0-9]/.test(text[i + 2] ?? '')) {
+      return readOctalEscape(text, i + 1)
+    }
+    return { value: simple[ch], next: i + 2 }
+  }
+  if (ch === 'x') {
+    const hex = text.slice(i + 2, i + 4)
+    if (!/^[0-9a-fA-F]{2}$/.test(hex)) return null
+    return {
+      value: String.fromCharCode(parseInt(hex, 16)),
+      next: i + 4
+    }
+  }
+  if (ch === 'u') {
+    if (text[i + 2] === '{') {
+      const close = text.indexOf('}', i + 3)
+      if (close < 0) return null
+      const hex = text.slice(i + 3, close)
+      if (!/^[0-9a-fA-F]{1,6}$/.test(hex)) return null
+      const cp = parseInt(hex, 16)
+      if (cp > 0x10ffff) return null
+      return { value: String.fromCodePoint(cp), next: close + 1 }
+    }
+    const hex = text.slice(i + 2, i + 6)
+    if (!/^[0-9a-fA-F]{4}$/.test(hex)) return null
+    return {
+      value: String.fromCharCode(parseInt(hex, 16)),
+      next: i + 6
+    }
+  }
+  if (/[1-7]/.test(ch)) return readOctalEscape(text, i + 1)
+  // JS 非严格字符串身份转义：\a → a
+  return { value: ch, next: i + 2 }
+}
+
+function readOctalEscape(
+  text: string,
+  start: number
+): { value: string; next: number } | null {
+  let j = start
+  let digits = ''
+  while (j < text.length && digits.length < 3 && /[0-7]/.test(text[j] ?? '')) {
+    digits += text[j]
+    j++
+  }
+  const code = parseInt(digits, 8)
+  if (code > 0xff) return null
+  return { value: String.fromCharCode(code), next: j }
+}
+
 function readStringLiteral(
   text: string,
   i: number
@@ -327,24 +403,18 @@ function readStringLiteral(
   while (j < text.length) {
     const ch = text[j]
     if (ch === '\\') {
-      const next = text[j + 1] ?? ''
-      const map: Record<string, string> = {
-        n: '\n',
-        r: '\r',
-        t: '\t',
-        '\\': '\\',
-        "'": "'",
-        '"': '"'
-      }
-      value += map[next] ?? next
-      j += 2
+      const esc = readEscapeSequence(text, j)
+      if (!esc) return null
+      value += esc.value
+      j = esc.next
       continue
     }
     if (ch === quote) return { value, next: j + 1 }
+    if (ch === '\n' || ch === '\r') return null
     value += ch
     j++
   }
-  return { value, next: text.length }
+  return null
 }
 
 /** 在顶层（括号/字符串外）按分隔符切段 */
@@ -449,18 +519,10 @@ function parseTemplateLiteral(raw: string, start: number): LiteralResult {
   while (i < raw.length) {
     const ch = raw[i]
     if (ch === '\\') {
-      const next = raw[i + 1] ?? ''
-      const map: Record<string, string> = {
-        n: '\n',
-        r: '\r',
-        t: '\t',
-        '\\': '\\',
-        "'": "'",
-        '"': '"',
-        '`': '`'
-      }
-      value += map[next] ?? next
-      i += 2
+      const esc = readEscapeSequence(raw, i)
+      if (!esc) return literalError('模板字符串转义非法')
+      value += esc.value
+      i = esc.next
       continue
     }
     if (ch === '$' && raw[i + 1] === '{') {
@@ -602,7 +664,9 @@ function parseRuleValue(raw: string): ParsedRule | null {
     const end = skipBraced(s, 0)
     if (end <= 1 || s[end - 1] !== ']') return null
     if (skipTrivia(s, end) !== s.length) return null
-    const parts = splitTopLevel(s.slice(1, end - 1), ',')
+    const parts = splitTopLevel(s.slice(1, end - 1), ',').filter(
+      (p) => p.slice(skipTrivia(p, 0)).trim().length > 0
+    )
     const severity = parseSeverityAtom(parts[0] ?? '')
     if (!severity) return null
     if (parts.length === 1) return { severity, hasOptions: false }
@@ -682,27 +746,28 @@ function parseRulesInner(
   }
 }
 
-function parseObjectFields(
+type ObjectItem =
+  | { kind: 'field'; key: string; raw: string }
+  | { kind: 'spread'; expr: string }
+
+function parseObjectItems(
   objText: string,
   warnings: string[]
-): { fields: Map<string, string>; spreads: string[]; end: number } {
+): { items: ObjectItem[]; end: number } {
   const start = skipTrivia(objText, 0)
-  if (objText[start] !== '{') {
-    return { fields: new Map(), spreads: [], end: start }
-  }
+  if (objText[start] !== '{') return { items: [], end: start }
   const end = skipBraced(objText, start)
-  const fields = new Map<string, string>()
-  const spreads: string[] = []
+  const items: ObjectItem[] = []
   if (end <= start + 1 || objText[end - 1] !== '}') {
     warnings.push('配置对象未闭合，已跳过')
-    return { fields, spreads, end }
+    return { items, end }
   }
   const inner = objText.slice(start + 1, end - 1)
   for (const part of splitTopLevel(inner, ',')) {
     const entry = part.slice(skipTrivia(part, 0)).trim()
     if (!entry) continue
     if (entry.startsWith('...')) {
-      spreads.push(entry.slice(3).trim())
+      items.push({ kind: 'spread', expr: entry.slice(3).trim() })
       continue
     }
     const colon = indexOfTopLevelColon(entry)
@@ -715,9 +780,9 @@ function parseObjectFields(
       warnings.push(`无法解析配置字段名：${entry.slice(0, colon).trim()}`)
       continue
     }
-    fields.set(key, entry.slice(colon + 1))
+    items.push({ kind: 'field', key, raw: entry.slice(colon + 1) })
   }
-  return { fields, spreads, end }
+  return { items, end }
 }
 
 function parseImports(text: string, filePath: string): Map<string, ImportInfo> {
@@ -973,13 +1038,16 @@ function parseConfigObject(
   ctx: ParseContext,
   label: string
 ): ConfigEntry[] {
-  const { fields, spreads, end } = parseObjectFields(expr, ctx.warnings)
+  const { items, end } = parseObjectItems(expr, ctx.warnings)
   if (end <= 0) return []
   const entries: ConfigEntry[] = []
-  // extends：本地文件/JSON 静态展开（先于当前对象规则）
-  if (fields.has('extends')) {
-    const raw = fields.get('extends')!
-    const spec = parseLiteralExpression(raw)
+  // extends：本地文件/JSON 静态展开（先于当前对象规则；重复键取最后出现值）
+  let extendsRaw: string | null = null
+  for (const item of items) {
+    if (item.kind === 'field' && item.key === 'extends') extendsRaw = item.raw
+  }
+  if (extendsRaw !== null) {
+    const spec = parseLiteralExpression(extendsRaw)
     if (spec.ok) {
       const specs =
         typeof spec.value === 'string'
@@ -1011,72 +1079,84 @@ function parseConfigObject(
       ctx.warnings.push(`${label}.extends: ${spec.error}，已跳过`)
     }
   }
-  // 对象展开（仅支持本地 import 配置对象）
-  for (const spread of spreads) {
-    if (/^[A-Za-z_$][\w$]*$/.test(spread)) {
-      const imported = resolveImportedEntries(spread, ctx, ctx.warnings)
-      if (imported && imported.length === 1 && !imported[0].files) {
-        // 以字段合并方式纳入：通过规则/忽略先入队列（文件作用域对象展开保守 skip）
-        const inherited = imported[0]
-        if (inherited.ignores)
-          entries.push({
-            ignores: inherited.ignores,
-            rules: new Map(),
-            label: `${label} ...${spread}`
-          })
-        if (inherited.rules.size > 0) {
-          // 将继承规则作为当前对象的基底：稍后当前 rules 覆盖
-          fields.set('rules', fields.get('rules') ?? '{}')
-          const merged = new Map(inherited.rules)
-          const local = parseRulesInner(
-            parseObjectFields(fields.get('rules')!, ctx.warnings).end > 0
-              ? fields.get('rules')!.slice(1, -1)
-              : '',
-            merged,
-            ctx.warnings
-          )
-          void local
-          entries.push({ rules: merged, label: `${label} ...${spread}` })
-          fields.delete('rules')
-        }
+  let files: string[] | undefined
+  const ignores: string[] = []
+  const rules = new Map<string, ParsedRule>()
+  const addIgnores = (list: readonly string[]) => {
+    for (const p of list) {
+      if (!ignores.includes(p)) ignores.push(p)
+    }
+  }
+  // 按对象条目源码顺序处理：spread 字段展开进当前对象（rules 合并，后者覆盖），
+  // 显式 files/ignores/rules 保留作用域；不把 spread 拆成脱离当前 files 的独立 entry。
+  for (const item of items) {
+    if (item.kind === 'spread') {
+      if (!/^[A-Za-z_$][\w$]*$/.test(item.expr)) {
+        ctx.warnings.push(
+          `${label}: 跳过无法静态展开的对象展开 ...${item.expr.slice(0, 40)}`
+        )
         continue
       }
-    }
-    ctx.warnings.push(`${label}: 跳过无法静态展开的对象展开 ...${spread}`)
-  }
-  const ignores: string[] = []
-  if (fields.has('ignores')) {
-    const arr = stringArrayLiteral(fields.get('ignores')!)
-    if (arr) ignores.push(...arr)
-    else
-      ctx.warnings.push(`${label}.ignores: 需为字符串/字符串数组字面量，已跳过`)
-  }
-  let files: string[] | undefined
-  if (fields.has('files')) {
-    const arr = stringArrayLiteral(fields.get('files')!)
-    if (arr) files = arr
-    else
-      ctx.warnings.push(`${label}.files: 需为字符串/字符串数组字面量，已跳过`)
-  }
-  const rules = new Map<string, ParsedRule>()
-  if (fields.has('rules')) {
-    const raw = fields.get('rules')!
-    const start = skipTrivia(raw, 0)
-    if (raw[start] === '{') {
-      const endBrace = skipBraced(raw, start)
-      if (endBrace > start + 1 && raw[endBrace - 1] === '}') {
-        parseRulesInner(raw.slice(start + 1, endBrace - 1), rules, ctx.warnings)
-      } else {
-        ctx.warnings.push(`${label}.rules: 对象未闭合，已跳过`)
+      const imported = resolveImportedEntries(item.expr, ctx, ctx.warnings)
+      if (!imported) {
+        ctx.warnings.push(`${label}: 无法展开对象展开 ...${item.expr}`)
+        continue
       }
-    } else if (!raw.slice(start).trim().startsWith('{')) {
-      // 例如 rules: base.rules —— 无法静态展开
-      ctx.warnings.push(`${label}.rules: 非对象字面量，已跳过`)
+      for (const inherited of imported) {
+        if (inherited.files && inherited.files.length > 0) {
+          files = [...inherited.files]
+        }
+        if (inherited.ignores) addIgnores(inherited.ignores)
+        for (const [key, rule] of inherited.rules) rules.set(key, rule)
+      }
+      continue
+    }
+    if (item.key === 'extends') continue
+    if (item.key === 'files') {
+      const arr = stringArrayLiteral(item.raw)
+      if (arr) files = arr
+      else
+        ctx.warnings.push(`${label}.files: 需为字符串/字符串数组字面量，已跳过`)
+      continue
+    }
+    if (item.key === 'ignores') {
+      const arr = stringArrayLiteral(item.raw)
+      if (arr) addIgnores(arr)
+      else
+        ctx.warnings.push(
+          `${label}.ignores: 需为字符串/字符串数组字面量，已跳过`
+        )
+      continue
+    }
+    if (item.key === 'rules') {
+      const raw = item.raw
+      const start = skipTrivia(raw, 0)
+      if (raw[start] === '{') {
+        const endBrace = skipBraced(raw, start)
+        if (
+          endBrace > start + 1 &&
+          raw[endBrace - 1] === '}' &&
+          skipTrivia(raw, endBrace) === raw.length
+        ) {
+          const localRules = new Map<string, ParsedRule>()
+          parseRulesInner(
+            raw.slice(start + 1, endBrace - 1),
+            localRules,
+            ctx.warnings
+          )
+          for (const [key, rule] of localRules) rules.set(key, rule)
+        } else {
+          ctx.warnings.push(`${label}.rules: 对象未闭合或含多余内容，已跳过`)
+        }
+      } else {
+        ctx.warnings.push(`${label}.rules: 非对象字面量，已跳过`)
+      }
+      continue
     }
   }
   if (rules.size > 0 || ignores.length > 0 || files !== undefined) {
     entries.push({
-      ...(files ? { files } : {}),
+      ...(files !== undefined ? { files } : {}),
       ...(ignores.length ? { ignores } : {}),
       rules,
       label

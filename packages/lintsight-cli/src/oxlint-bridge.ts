@@ -40,8 +40,11 @@ export function killProcessTree(proc: {
  * 2. cwd 下的 node_modules/.bin/oxlint —— 业务项目自带（compile 单文件分发的伴生依赖）
  * 3. monorepo 开发态路径（bun run 场景，import.meta 相对定位；compile 后 $bunfs 内不存在自动跳过）
  */
-export function resolveOxlintBin(cwd: string = process.cwd()): string {
-  if (process.env.OXLINT_BIN) return process.env.OXLINT_BIN
+export function resolveOxlintBin(
+  cwd: string = process.cwd(),
+  env: Record<string, string | undefined> = process.env
+): string {
+  if (env.OXLINT_BIN) return env.OXLINT_BIN
   const bases = [
     path.join(cwd, 'node_modules/.bin/oxlint'),
     fileURLToPath(new URL('../../../node_modules/.bin/oxlint', import.meta.url))
@@ -85,6 +88,8 @@ export async function runOxlint(
     typeAware?: boolean
     /** 子进程超时（R3），默认 DEFAULT_PROCESS_TIMEOUT_MS */
     timeoutMs?: number
+    /** 环境变量覆盖（测试注入 OXLINT_BIN，避免并发测试共享 process.env 串扰） */
+    env?: Record<string, string | undefined>
   } = {}
 ): Promise<OxlintRunResult> {
   const cwd = opts.cwd ?? process.cwd()
@@ -98,7 +103,7 @@ export async function runOxlint(
   if (opts.config) args.push('--config', opts.config)
   args.push(...paths)
 
-  const proc = Bun.spawn([resolveOxlintBin(cwd), ...args], {
+  const proc = Bun.spawn([resolveOxlintBin(cwd, opts.env), ...args], {
     cwd,
     stdout: 'pipe',
     stderr: 'pipe',

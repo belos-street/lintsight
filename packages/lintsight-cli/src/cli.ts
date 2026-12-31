@@ -107,24 +107,6 @@ if (result.baseline?.updated) {
     `[lintsight] baseline written: ${result.baseline.path} (${result.baseline.entries} entries)`
   )
 }
-if (result.stats) {
-  if (statsJson) {
-    try {
-      await Bun.write(
-        path.resolve(statsJson),
-        `${JSON.stringify(result.stats, null, 2)}\n`
-      )
-    } catch (e) {
-      logger.error(
-        `stats write failed: ${path.resolve(statsJson)}: ${e instanceof Error ? e.message : String(e)}`
-      )
-      process.exit(2)
-    }
-  }
-  if (process.env.LINTSIGHT_STATS === '1' && !statsJson) {
-    console.error(`[lintsight:stats] ${JSON.stringify(result.stats)}`)
-  }
-}
 if (result.report) {
   // SARIF 规则目录：注册表 → SarifRuleMeta（helpUri 仅自有规则给规则面锚点；
   // 锚点中文必须百分号编码，否则违反 SARIF helpUri 的 uri format）
@@ -160,5 +142,24 @@ if (result.report) {
     }
   }
   console.log(formatted)
+}
+// O8 stats 在报告（含 --output）成功输出后落盘，避免报告写盘失败仍留下统计文件
+if (result.stats) {
+  if (statsJson) {
+    try {
+      await Bun.write(
+        path.resolve(statsJson),
+        `${JSON.stringify(result.stats, null, 2)}\n`
+      )
+    } catch (e) {
+      logger.error(
+        `stats write failed: ${path.resolve(statsJson)}: ${e instanceof Error ? e.message : String(e)}`
+      )
+      process.exit(2)
+    }
+  }
+  if (process.env.LINTSIGHT_STATS === '1' && !statsJson) {
+    console.error(`[lintsight:stats] ${JSON.stringify(result.stats)}`)
+  }
 }
 process.exit(result.exitCode)

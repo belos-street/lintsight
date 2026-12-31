@@ -1,6 +1,6 @@
 # O6 NFR-1 性能报告 v0.1
 
-> 日期：2026-12-31 · 基线提交：`b2ab9d2` 之后 O6/O7/O8 工作树（bench baseline 更新为 `commit: b2ab9d2` 时点）
+> 日期：2026-12-31（Review 修订） · 基线提交：`ae6c247` 之后修复工作树（bench baseline 更新为 `commit: ae6c247` 时点）
 > 机器：Apple M1 Max（arm64）/ Darwin 27.2.0；Bun 1.4.2；rustc 1.98.1
 > 命令：`bun run bench` / `bun run bench -- --save`
 
@@ -8,16 +8,16 @@
 
 | 场景 | 命令/说明 | 结果 |
 | --- | --- | --- |
-| A 冷扫 CLI（M1+M2 管线，`--no-cache`） | 100 文件 ~10,700 行生成语料 | **201ms**（min 198 / max 205，±3） |
-| A 引擎直测（默认全核） | `lintsight-engine --root .bench-corpus` + engine-input.json | **9ms** ≈ **1.19M LOC/s**（NFR-1 预算 150k 的 ~8x） |
-| B warm cache CLI（默认缓存，二次执行） | 预热后探针 `cache: hits=100 misses=0 bypass=false`；hyperfine 5 run | **73ms**（min 70 / max 76，±2） |
-| C 并发对比 `--concurrency 1` | 与默认/4 线程输出逐字节一致 | **21ms** |
-| C 并发对比 `--concurrency 4` | 与默认/1 线程输出逐字节一致 | **11ms** |
-| O1c import-heavy 引擎（35 文件 ~265 行，本地导出 helper + 多消费者） | `engine-interproc` 硬门禁 <1s | **8ms** |
-| D 真实语料子集（门禁外，冷扫） | dayjs/src + express/lib（local corpus 存在时） | **220ms**（exit 1，仅记录不设门禁） |
+| A 冷扫 CLI（M1+M2 管线，`--no-cache`） | 100 文件 ~10,700 行生成语料 | **204.6ms**（min 199.6 / max 214.7） |
+| A 引擎直测（默认全核） | `lintsight-engine --root .bench-corpus` + engine-input.json | **8.9ms** ≈ **1,204,325 LOC/s**（NFR-1 预算 150k 的 ~8x） |
+| B warm cache CLI（默认缓存，二次执行） | 预热后探针 `cache: hits=100 misses=0 bypass=false`；hyperfine 5 run | **70.9ms**（min 70.3 / max 71.8，±0.6） |
+| C 并发对比 `--concurrency 1` | 与默认/4 线程输出逐字节一致 | **20.9ms** |
+| C 并发对比 `--concurrency 4` | 与默认/1 线程输出逐字节一致 | **11.4ms** |
+| O1c import-heavy 引擎（35 文件 ~265 行，本地导出 helper + 多消费者） | `engine-interproc` 硬门禁 <1s | **8.2ms** |
+| D 真实语料子集（门禁外，冷扫） | dayjs/src + express/lib（local corpus 存在时） | **219ms**（exit 1，仅记录不设门禁） |
 | 内存峰值（engine 直测 / CLI warm） | `/usr/bin/time -l` maximum resident set size | 引擎 ~6.8MB / CLI(Bun) ~53MB |
 
-基线 `scripts/bench-baseline.json` 已按新 schema 更新（`meanMs/engineMeanMs/warmMeanMs/concurrency1Ms/concurrency4Ms/engineInterprocMeanMs`），`bun run bench` 对 CLI / warm / c1 / c4 / engine / engine-interproc 均执行 15% 回退门禁（旧基线缺字段时向后兼容跳过）。
+基线 `scripts/bench-baseline.json`（v2 schema）记录 0.1ms 精度毫秒、`platform`（`darwin-arm64`）、`meanMs/engineMeanMs/warmMeanMs/concurrency1Ms/concurrency4Ms/engineInterprocMeanMs`。`bun run bench` 对 CLI / warm / c1 / c4 / engine / engine-interproc 执行**相对回退门禁 max(15%, 2ms)**（2ms 绝对容差下限消除小毫秒整数舍入/噪声误杀）；**跨平台**（基线 `platform` 与当前不一致，如 Linux CI）跳过相对回退门禁，仅保留 <10s / <1s 硬上限；旧基线缺字段/`platform` 向后兼容跳过。
 
 ## 2. 回调重放热点（O6 §2.2）
 

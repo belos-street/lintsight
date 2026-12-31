@@ -43,17 +43,13 @@ describe('exit code 2 契约（运行错误）', () => {
   test('OXLINT_BIN 指向不存在的可执行文件 → spawn 失败被捕获', async () => {
     await mkdir(TMP, { recursive: true })
     await writeFile(`${TMP}/clean.ts`, 'export const a = 1\n')
-    const saved = process.env.OXLINT_BIN
-    process.env.OXLINT_BIN = `${TMP}/missing-oxlint`
-    try {
-      const r = await runPipeline([`${TMP}/clean.ts`], { cwd: PROJECT_ROOT })
-      expect(r.exitCode).toBe(2)
-      expect(r.report).toBeNull()
-      expect(r.error).toBeDefined()
-    } finally {
-      if (saved === undefined) delete process.env.OXLINT_BIN
-      else process.env.OXLINT_BIN = saved
-    }
+    const r = await runPipeline([`${TMP}/clean.ts`], {
+      cwd: PROJECT_ROOT,
+      env: { OXLINT_BIN: `${TMP}/missing-oxlint` }
+    })
+    expect(r.exitCode).toBe(2)
+    expect(r.report).toBeNull()
+    expect(r.error).toBeDefined()
   })
 
   test('R2 不可读 .vue → 运行错误收敛为 exit 2（异常不得逃逸成 exit 1）', async () => {

@@ -463,43 +463,39 @@ describe('O2 pipeline baseline 集成', () => {
         `#!/bin/sh\nprintf '%s\\n' ${shQuote(engineDiag)} ${shQuote(summary)}\n`
       )
       await chmod(fake, 0o755)
-      const saved = process.env.OXLINT_ENGINE_BIN
-      process.env.OXLINT_ENGINE_BIN = fake
-      try {
-        const r1 = await runPipeline(['.'], {
-          cwd: dir,
-          updateBaseline: 'baseline.json',
-          cache: false
-        })
-        expect(r1.exitCode).toBe(0)
-        const d1 = r1.report!.diagnostics.find(
+      const env = { OXLINT_ENGINE_BIN: fake }
+      const r1 = await runPipeline(['.'], {
+        cwd: dir,
+        env,
+        updateBaseline: 'baseline.json',
+        cache: false
+      })
+      expect(r1.exitCode).toBe(0)
+      const d1 = r1.report!.diagnostics.find(
+        (d) => d.ruleId === 'lintsight-engine/no-command-injection'
+      )
+      expect(d1).toBeDefined()
+      expect(d1!.file).toBe('src/run.ts')
+      expect(d1!.pathEvents![0].file).toBe('src/handler.ts')
+      expect(d1!.baselineStatus).toBe('new')
+      expect(r1.baseline!.entries).toBe(r1.report!.diagnostics.length)
+
+      const r2 = await runPipeline(['.'], {
+        cwd: dir,
+        env,
+        baseline: 'baseline.json',
+        cache: false
+      })
+      expect(r2.exitCode).toBe(0)
+      expect(
+        r2.report!.diagnostics.filter(
           (d) => d.ruleId === 'lintsight-engine/no-command-injection'
         )
-        expect(d1).toBeDefined()
-        expect(d1!.file).toBe('src/run.ts')
-        expect(d1!.pathEvents![0].file).toBe('src/handler.ts')
-        expect(d1!.baselineStatus).toBe('new')
-        expect(r1.baseline!.entries).toBe(r1.report!.diagnostics.length)
-
-        const r2 = await runPipeline(['.'], {
-          cwd: dir,
-          baseline: 'baseline.json',
-          cache: false
-        })
-        expect(r2.exitCode).toBe(0)
-        expect(
-          r2.report!.diagnostics.filter(
-            (d) => d.ruleId === 'lintsight-engine/no-command-injection'
-          )
-        ).toHaveLength(0)
-        expect(r2.report!.summary.baselineSuppressed).toBe(
-          r1.report!.diagnostics.length
-        )
-        expect(r2.report!.summary.newError).toBe(0)
-      } finally {
-        if (saved === undefined) delete process.env.OXLINT_ENGINE_BIN
-        else process.env.OXLINT_ENGINE_BIN = saved
-      }
+      ).toHaveLength(0)
+      expect(r2.report!.summary.baselineSuppressed).toBe(
+        r1.report!.diagnostics.length
+      )
+      expect(r2.report!.summary.newError).toBe(0)
     })
   })
 

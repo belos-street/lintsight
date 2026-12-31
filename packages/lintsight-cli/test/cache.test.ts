@@ -177,6 +177,37 @@ describe('cache: pipeline 集成（命中/失效/--fix 禁用）', () => {
     }
   })
 
+  test('同内容不同路径文件缓存键隔离：诊断 file 不互串（含 warm 命中）', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-cache-same-'))
+    try {
+      await writeFile(
+        path.join(dir, '.oxlintrc.json'),
+        JSON.stringify({ rules: { 'no-var': 'error' } })
+      )
+      const content = 'var a = 1\nconsole.log(a)\n'
+      await writeFile(path.join(dir, 'a.ts'), content)
+      await writeFile(path.join(dir, 'b.ts'), content)
+
+      const r1 = await runPipeline(['.'], { cwd: dir })
+      const files1 = (r1.report?.diagnostics ?? [])
+        .filter((d) => d.ruleId === 'eslint/no-var')
+        .map((d) => d.file)
+        .sort()
+      expect(files1).toEqual(['a.ts', 'b.ts'])
+
+      const r2 = await runPipeline(['.'], { cwd: dir })
+      expect(r2.stats?.cacheHits).toBe(2)
+      expect(r2.stats?.cacheMisses).toBe(0)
+      const files2 = (r2.report?.diagnostics ?? [])
+        .filter((d) => d.ruleId === 'eslint/no-var')
+        .map((d) => d.file)
+        .sort()
+      expect(files2).toEqual(['a.ts', 'b.ts'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   test('--fix 模式不读缓存：即使内容命中也要完整扫描（否则 fixable 被漏修）', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'lintsight-cache-fix-'))
     try {

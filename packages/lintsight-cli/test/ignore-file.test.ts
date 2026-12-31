@@ -123,6 +123,38 @@ describe('O7 .gitignore 与 ignore 优先级', () => {
     expect(hitFiles(r.report!.diagnostics)).toEqual(['drop.ts'])
   })
 
+  test('扫描子目录仍读取项目根/仓库根 .gitignore（显式根被忽略时不被整棵剪枝）', async () => {
+    const dir = await makeProject('parent-gitignore', {
+      rules: { 'lintsight/no-empty-catch': 'error' }
+    })
+    await mkdir(path.join(dir, 'src'), { recursive: true })
+    await writeFile(
+      path.join(dir, '.gitignore'),
+      'src/drop.ts\n*.gen.ts\nsrc/generated/\n'
+    )
+    await writeFile(path.join(dir, 'src/drop.ts'), BAD)
+    await writeFile(path.join(dir, 'src/keep.ts'), BAD)
+    await writeFile(path.join(dir, 'src/drop.gen.ts'), BAD)
+    await mkdir(path.join(dir, 'src/generated'), { recursive: true })
+    await writeFile(path.join(dir, 'src/generated/out.ts'), BAD)
+
+    const r = await runPipeline(['src'], { cwd: dir, cache: false })
+    expect(hitFiles(r.report!.diagnostics)).toEqual(['src/keep.ts'])
+
+    // 父级 .gitignore 明确忽略扫描根本身时：显式根仍扫描（不被父级规则整体清空）
+    await writeFile(path.join(dir, '.gitignore'), 'src/\n')
+    const rExplicit = await runPipeline(['src'], {
+      cwd: dir,
+      cache: false
+    })
+    expect(hitFiles(rExplicit.report!.diagnostics)).toEqual([
+      'src/drop.gen.ts',
+      'src/drop.ts',
+      'src/generated/out.ts',
+      'src/keep.ts'
+    ])
+  })
+
   test('CLI --no-gitignore 关闭 .gitignore 读取', async () => {
     const dir = await makeProject('cli-off', {
       rules: { 'lintsight/no-empty-catch': 'error' }
@@ -186,6 +218,39 @@ describe('O7 路径归一/去重/symlink', () => {
     })
     expect(rFile.exitCode).toBe(1)
     expect(hitFiles(rFile.report!.diagnostics)).toEqual(['a.ts'])
+  })
+
+  test('多个外部扫描根同相对路径不碰撞（根标签前缀）；与 cwd 文件碰撞亦消歧', async () => {
+    const host = await makeProject('multi-host', {
+      rules: { 'lintsight/no-empty-catch': 'error' }
+    })
+    const extA = path.join(TMP, 'multi-extA')
+    const extB = path.join(TMP, 'multi-extB')
+    await Promise.all(
+      [extA, extB].map(async (dir) => {
+        await mkdir(path.join(dir, 'src'), { recursive: true })
+        await writeFile(path.join(dir, 'src/a.ts'), BAD)
+      })
+    )
+    const r = await runPipeline([extA, extB], { cwd: host, cache: false })
+    expect(r.exitCode).toBe(1)
+    expect(hitFiles(r.report!.diagnostics)).toEqual([
+      'multi-extA/src/a.ts',
+      'multi-extB/src/a.ts'
+    ])
+    expect(r.report!.files).toBe(2)
+
+    // cwd 内 src/a.ts 与外部根内 src/a.ts 同名 → 外部根加标签前缀
+    await mkdir(path.join(host, 'src'), { recursive: true })
+    await writeFile(path.join(host, 'src/a.ts'), BAD)
+    const r2 = await runPipeline(['src', extA], {
+      cwd: host,
+      cache: false
+    })
+    expect(hitFiles(r2.report!.diagnostics)).toEqual([
+      'multi-extA/src/a.ts',
+      'src/a.ts'
+    ])
   })
 
   test('目录遍历不跟随 symlink（循环 symlink 不无限递归）', async () => {

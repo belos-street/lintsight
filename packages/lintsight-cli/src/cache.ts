@@ -152,11 +152,15 @@ export async function initCache(opts: InitCacheOptions): Promise<CacheContext> {
 
 export function createCacheKey(
   ctx: CacheContext,
-  fileContentHash: string
+  fileContentHash: string,
+  filePath?: string
 ): string {
-  return new Bun.CryptoHasher('sha256')
-    .update(`${ctx.engine}|${ctx.config}|${ctx.plugin}|${fileContentHash}`)
-    .digest('hex')
+  // filePath 参与键：同内容但不同路径文件必须各自缓存（诊断内 file 字段/指纹与路径绑定）
+  const payload =
+    filePath === undefined
+      ? `${ctx.engine}|${ctx.config}|${ctx.plugin}|${fileContentHash}`
+      : `${ctx.engine}|${ctx.config}|${ctx.plugin}|${filePath}|${fileContentHash}`
+  return new Bun.CryptoHasher('sha256').update(payload).digest('hex')
 }
 
 export async function sha256Content(absPath: string): Promise<string | null> {

@@ -133,7 +133,7 @@ json 报告（`--format json` 默认输出）节选：
 
 - **扫描面治理**（信噪比的前提）：
   - `ignore`：glob 相对**扫描根或项目根**匹配；无通配结尾的模式按目录名语义处理（`coverage` 亦排除 `coverage/**`）。模式不进 oxlint 配置——oxlint 的 `ignorePatterns` 严格相对其配置文件目录解析，而 lintsight 生成的配置在 `.lintsight-cache/` 下一层，故由 pipeline 侧统一过滤（含扫描外部目录的形态）。
-  - `.gitignore`（默认启用）：读取根及嵌套 `.gitignore`（`baseDir` 相对匹配）；支持 `#` 注释/`!` 取反/尾 `/` 仅目录/前导 `/` 锚定/`*`/`?`/`**`/`\` 转义；最后匹配胜出；忽略目录时直接剪枝不再进入。优先级：内置忽略 < `.gitignore` < config `ignore`；显式文件输入不受 ignore 影响；目录遍历不跟随 symlink。可用 `useGitignore: false` 或 `--no-gitignore` 关闭。详见 `docs/design/scan-scope-v0.1.md`。
+  - `.gitignore`（默认启用）：读取扫描根及祖先链（git 仓库根 / cwd 到扫描根父目录）与嵌套 `.gitignore`（`baseDir` 相对匹配根）；支持 `#` 注释/`!` 取反/尾 `/` 仅目录/前导 `/` 锚定/`*`/`?`/`**`/`\` 转义；最后匹配胜出；忽略目录时直接剪枝不再进入。优先级：内置忽略 < `.gitignore` < config `ignore`；显式文件输入不受 ignore 影响，显式扫描根被祖先 `.gitignore` 整目录忽略时仍扫描该根；目录遍历不跟随 symlink。多外部扫描根按根标签前缀消歧（单外部根保持相对扫描根）。可用 `useGitignore: false` 或 `--no-gitignore` 关闭。详见 `docs/design/scan-scope-v0.1.md`。
   - 默认忽略：`node_modules` / `.git` / `.lintsight-cache` / `dist` / `build` / `out` / `coverage` / `.next` / `.nuxt` / `.output` / `.svelte-kit` / `.turbo` / `.parcel-cache` / `.vercel` 目录名，以及 `*.min.js` / `*.bundle.js` / `*.chunk.js` 等产物文件名。
   - 外部扫描根：诊断 `file` 相对扫描根 POSIX（项目根内相对 cwd）；多输入/重叠目录按绝对路径去重。
   - `ignoreGenerated`（默认 true）：`.js/.mjs/.cjs` 文件若前 64KB 出现 ≥1500 字符长行（打包/压缩产物形态）则跳过，跳过清单以 warn 日志列出，置 false 可关闭。阈值经真实语料校准（手写长行文件最长 1316，真压缩产物最短 1685），`.ts/.tsx/.vue` 永不参与。
@@ -240,7 +240,8 @@ lintsight migrate --from eslint [--config <eslint.config.js>]
 
 - 缓存目录：`<cwd>/.lintsight-cache/`（`cache/` 为内容哈希诊断条目、`oxlintrc.json` 为本次生成配置、`bench.json` 为 bench 临时输出）；清缓存：`rm -rf .lintsight-cache`（或仅删 `cache/`）。
 - 缓存只缓存 oxlint（M1）诊断；Rust 引擎诊断每轮基于全量扫描单元重算（降级恢复/全局图规则/tsconfig/package.json 变更天然一致），因此 warm 扫描仍会跑引擎（万行约数 ms）。
-- `--log-level info` 输出可解析行 `cache: hits=<n> misses=<n> bypass=<bool>`；`--stats-json <file>` 写统计 JSON `{ files, cacheHits, cacheMisses, cacheBypassed, engineScanned, degraded, ignored, skippedGenerated, baselineSuppressed }`；`LINTSIGHT_STATS=1` 打印到 stderr（避免污染 stdout JSON/SARIF）。`--no-cache` / `--fix` 时 `cacheBypassed=true`。
+- `--log-level info` 输出可解析行 `cache: hits=<n> misses=<n> bypass=<bool>`；`--stats-json <file>` 在报告输出成功后写统计 JSON `{ files, cacheHits, cacheMisses, cacheBypassed, engineScanned, degraded, ignored, skippedGenerated, baselineSuppressed }`；`LINTSIGHT_STATS=1` 打印到 stderr（避免污染 stdout JSON/SARIF）。`--no-cache` / `--fix` 时 `cacheBypassed=true`。
+- `degraded` 语义：仅表示「引擎二进制存在但本轮 spawn/协议失败」的降级（fail-open）；引擎未安装/未找到二进制时为 `false` 且 `engineScanned=0`（纯 M1 正常形态）。
 - 缓存键包含：lintsight 版本、oxlint 版本、契约版本、type-aware 环境指纹、配置/生成配置/插件内容、文件内容哈希；改配置或升级版本自动失效。
 
 ### 迁移 ESLint 配置（migrate v1）

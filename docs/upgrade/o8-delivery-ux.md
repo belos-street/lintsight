@@ -1,7 +1,7 @@
 # O8 · 交付体验（缓存观测 / Windows CI / migrate v1 / 发布产物）
 
 > 优先级：P2 · 预估：2~4 人日 · 依赖：无（v0 已完成）
-> 现状：✅ **已完成（2026-12-31）**——缓存可观测（`cache: hits= misses= bypass=` / `--stats-json` / `LINTSIGHT_STATS=1`）、三平台 CI（`.github/workflows/ci.yml`）+ Windows 兼容（`.exe/.cmd` 候选、路径归一、POSIX 测试跳过）、发布产物脚本/runbook（`scripts/release-artifacts.ts`、`docs/release-runbook.md`、`.github/workflows/release.yml`）、`migrate` v1（options 静态转换/files·ignores→overrides/本地 extends·import preset/`--mapping-report`）。仅可选 `--from eslintrc` YAML/旧 JS 扩展留后续。
+> 现状：✅ **已完成（2026-12-31，Review 修订）**——缓存可观测（`cache: hits= misses= bypass=` / `--stats-json` 在报告输出后落盘 / `LINTSIGHT_STATS=1` / `degraded` 语义文档化）、三平台 CI（先构建 release 引擎再 `bun run test`；真实引擎测试 `skipIf(!engineBin)`；测试环境变量依赖注入不共享 `process.env`；`.gitattributes` 统一 LF；`virtualizeVue`/测试路径 Windows 兼容）、发布产物脚本/runbook（`scripts/release-artifacts.ts`、`docs/release-runbook.md`、`.github/workflows/release.yml`）、`migrate` v1（options 静态转换含尾随逗号/Unicode 转义/files·ignores→overrides/本地 extends·import preset spread 合并保留作用域/`--mapping-report`）。仅可选 `--from eslintrc` YAML/旧 JS 扩展留后续。
 
 ## 1. 已完成（2026-12-29，记录避免重复排期）
 

@@ -49,9 +49,3 @@ pnpm-debug.log*
 Thumbs.db
 .idea/
 .vscode/
-
-# lintsight: vue in-place temp files (auto-generated)
-*.lintsight-*.ts
-*.lintsight-*.tsx
-*.lintsight-*.js
-*.lintsight-*.jsx

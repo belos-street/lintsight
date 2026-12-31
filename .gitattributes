@@ -1,0 +1,2 @@
+# 统一 LF 检出（Windows CI：fixtures offset/fingerprint 与 golden 依赖字节级 LF）
+* text=auto eol=lf

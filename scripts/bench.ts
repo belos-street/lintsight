@@ -26,6 +26,11 @@ const ENGINE_BIN = path.join(
 
 const FILES = 100
 const FUNCS_PER_FILE = 5 // 每函数 ~21 行 → ~105 行/文件 ≈ 万行总量
+const CURRENT_PLATFORM = `${process.platform}-${process.arch}`
+const REGRESSION_RATIO = 0.15
+/** 绝对容差下限：小毫秒场景（engine ~8-10ms）15% 仅 ±1ms，噪声易误杀；门槛取 max(15%, 2ms) */
+const REGRESSION_FLOOR_MS = 2
+const roundMs = (v: number): number => Number(v.toFixed(1))
 
 function genFile(fileIdx: number): string {
   let out = `// bench corpus file ${fileIdx}（确定性生成，勿手改）\n`
@@ -124,6 +129,8 @@ interface Baseline {
   concurrency4Ms?: number
   /** O1c import-heavy 引擎场景（可选；旧基线无此字段 → 跳过回退检查） */
   engineInterprocMeanMs?: number
+  /** 采集平台（`${process.platform}-${process.arch}`；跨平台运行仅硬上限，不做相对回退门禁） */
+  platform?: string
   lines: number
   files: number
   commit: string
@@ -175,15 +182,22 @@ function checkRegression(
   name: string,
   value: number,
   baselineValue: number | undefined,
-  commit: string
+  baseline: Baseline
 ): void {
   if (baselineValue === undefined) return
   const delta = (value - baselineValue) / baselineValue
   const pct = (delta * 100).toFixed(1)
-  console.log(`${name} baseline=${baselineValue}ms  Δ=${pct}%`)
-  if (delta > 0.15) {
+  const absDelta = value - baselineValue
+  const threshold = Math.max(
+    baselineValue * REGRESSION_RATIO,
+    REGRESSION_FLOOR_MS
+  )
+  console.log(
+    `${name} baseline=${baselineValue}ms  now=${roundMs(value)}ms  Δ=${pct}% (${absDelta >= 0 ? '+' : ''}${absDelta.toFixed(1)}ms)`
+  )
+  if (absDelta > threshold) {
     console.error(
-      `bench: FAIL — ${name} 性能回退 ${pct}% > 15% 门禁（baseline commit ${commit}）`
+      `bench: FAIL — ${name} 性能回退 ${pct}% / +${absDelta.toFixed(1)}ms > max(15%, ${REGRESSION_FLOOR_MS}ms) 门禁（baseline commit ${baseline.commit}）`
     )
     process.exit(1)
   }
@@ -224,7 +238,7 @@ async function measure(
   }
   const r = hf.results[0]
   console.log(
-    `${label}: mean=${(r.mean * 1000).toFixed(0)}ms  min=${(r.min * 1000).toFixed(0)}ms  max=${(r.max * 1000).toFixed(0)}ms  ±${(r.stddev * 1000).toFixed(0)}ms`
+    `${label}: mean=${(r.mean * 1000).toFixed(1)}ms  min=${(r.min * 1000).toFixed(1)}ms  max=${(r.max * 1000).toFixed(1)}ms  ±${(r.stddev * 1000).toFixed(1)}ms`
   )
   return r.mean * 1000
 }
@@ -424,18 +438,21 @@ async function main() {
 
   if (save) {
     const baseline: Baseline = {
-      meanMs: Math.round(meanMs),
-      ...(engineMeanMs !== null ? { engineMeanMs: Math.round(engineMeanMs) } : {}),
-      warmMeanMs: Math.round(warmMeanMs),
+      meanMs: roundMs(meanMs),
+      ...(engineMeanMs !== null
+        ? { engineMeanMs: roundMs(engineMeanMs) }
+        : {}),
+      warmMeanMs: roundMs(warmMeanMs),
       ...(concurrency1Ms !== null
-        ? { concurrency1Ms: Math.round(concurrency1Ms) }
+        ? { concurrency1Ms: roundMs(concurrency1Ms) }
         : {}),
       ...(concurrency4Ms !== null
-        ? { concurrency4Ms: Math.round(concurrency4Ms) }
+        ? { concurrency4Ms: roundMs(concurrency4Ms) }
         : {}),
       ...(engineInterprocMeanMs !== null
-        ? { engineInterprocMeanMs: Math.round(engineInterprocMeanMs) }
+        ? { engineInterprocMeanMs: roundMs(engineInterprocMeanMs) }
         : {}),
+      platform: CURRENT_PLATFORM,
       lines,
       files: FILES,
       commit,
@@ -454,25 +471,22 @@ async function main() {
     return
   }
 
-  const delta = (meanMs - baseline.meanMs) / baseline.meanMs
-  const pct = (delta * 100).toFixed(1)
-  console.log(`baseline=${baseline.meanMs}ms (commit ${baseline.commit})  Δ=${pct}%`)
-  if (delta > 0.15) {
-    console.error(
-      `bench: FAIL — 性能回退 ${pct}% > 15% 门禁（baseline commit ${baseline.commit}）`
+  if (baseline.platform && baseline.platform !== CURRENT_PLATFORM) {
+    console.log(
+      `bench: 基线平台 ${baseline.platform} ≠ 当前 ${CURRENT_PLATFORM}（commit ${baseline.commit}），跳过相对回退门禁（硬上限已通过）`
     )
-    process.exit(1)
+    return
   }
-  console.log('bench: 回退门禁通过')
 
-  // O6 warm cache / 并发回退门禁（旧基线无字段则跳过）
-  checkRegression('cli-warm', warmMeanMs, baseline.warmMeanMs, baseline.commit)
+  // 相对回退门禁（门槛 max(15%, 2ms)）
+  checkRegression('cli', meanMs, baseline.meanMs, baseline)
+  checkRegression('cli-warm', warmMeanMs, baseline.warmMeanMs, baseline)
   if (concurrency1Ms !== null) {
     checkRegression(
       'engine-c1',
       concurrency1Ms,
       baseline.concurrency1Ms,
-      baseline.commit
+      baseline
     )
   }
   if (concurrency4Ms !== null) {
@@ -480,24 +494,18 @@ async function main() {
       'engine-c4',
       concurrency4Ms,
       baseline.concurrency4Ms,
-      baseline.commit
+      baseline
     )
   }
-  // 引擎回退检查（T2.6；旧基线无 engineMeanMs → 跳过）
   if (engineMeanMs !== null) {
-    checkRegression(
-      'engine',
-      engineMeanMs,
-      baseline.engineMeanMs,
-      baseline.commit
-    )
+    checkRegression('engine', engineMeanMs, baseline.engineMeanMs, baseline)
   }
   if (engineInterprocMeanMs !== null) {
     checkRegression(
       'engine-interproc',
       engineInterprocMeanMs,
       baseline.engineInterprocMeanMs,
-      baseline.commit
+      baseline
     )
   }
 }

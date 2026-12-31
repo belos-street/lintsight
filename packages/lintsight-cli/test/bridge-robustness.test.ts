@@ -20,46 +20,34 @@ async function script(name: string, body: string): Promise<string> {
   return file
 }
 
-function setEnv(name: string, value: string | undefined): () => void {
-  const prev = process.env[name]
-  if (value === undefined) delete process.env[name]
-  else process.env[name] = value
-  return () => {
-    if (prev === undefined) delete process.env[name]
-    else process.env[name] = prev
-  }
-}
-
 const POSIX_ONLY = process.platform === 'win32'
 
 describe.skipIf(POSIX_ONLY)('R3 子进程超时', () => {
   test('runEngine：假引擎睡眠 → 超时后降级返回（不无限等待）', async () => {
     const bin = await script('sleep-engine.sh', '#!/bin/sh\nsleep 5\n')
-    const restore = setEnv('OXLINT_ENGINE_BIN', bin)
-    try {
-      const start = Date.now()
-      const r = await runEngine(['a.ts'], { cwd: TMP, timeoutMs: 100 })
-      expect(r.degraded).toBe(true)
-      expect(r.diagnostics).toBeNull()
-      expect(Date.now() - start).toBeLessThan(3000)
-    } finally {
-      restore()
-    }
+    const start = Date.now()
+    const r = await runEngine(['a.ts'], {
+      cwd: TMP,
+      timeoutMs: 100,
+      env: { OXLINT_ENGINE_BIN: bin }
+    })
+    expect(r.degraded).toBe(true)
+    expect(r.diagnostics).toBeNull()
+    expect(Date.now() - start).toBeLessThan(3000)
   })
 
   test('runOxlint：假 oxlint 睡眠 → 超时返回 ok=false（不无限等待）', async () => {
     const bin = await script('sleep-oxlint.sh', '#!/bin/sh\nsleep 5\n')
-    const restore = setEnv('OXLINT_BIN', bin)
-    try {
-      const start = Date.now()
-      const r = await runOxlint(['.'], { cwd: TMP, timeoutMs: 100 })
-      expect(r.ok).toBe(false)
-      expect(r.output).toBeNull()
-      expect(r.stderr).toContain('timed out')
-      expect(Date.now() - start).toBeLessThan(3000)
-    } finally {
-      restore()
-    }
+    const start = Date.now()
+    const r = await runOxlint(['.'], {
+      cwd: TMP,
+      timeoutMs: 100,
+      env: { OXLINT_BIN: bin }
+    })
+    expect(r.ok).toBe(false)
+    expect(r.output).toBeNull()
+    expect(r.stderr).toContain('timed out')
+    expect(Date.now() - start).toBeLessThan(3000)
   })
 })
 
@@ -79,12 +67,10 @@ describe.skipIf(POSIX_ONLY)('R3 引擎协议结构校验', () => {
       name,
       `#!/bin/sh\nprintf '%s\\n' ${lines.map((l) => `'${l.replaceAll("'", "'\\''")}'`).join(' ')}\n`
     )
-    const restore = setEnv('OXLINT_ENGINE_BIN', bin)
-    try {
-      return await runEngine(['a.ts'], { cwd: TMP })
-    } finally {
-      restore()
-    }
+    return await runEngine(['a.ts'], {
+      cwd: TMP,
+      env: { OXLINT_ENGINE_BIN: bin }
+    })
   }
 
   test('diagnostic 缺 span → degraded（不得把畸形诊断透传给下游）', async () => {
