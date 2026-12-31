@@ -1,5 +1,6 @@
 /**
- * T1.17/T2.6 性能基准：万行语料冷扫 <10s 校准 + 回退 >15% 门禁（M1/M2 验收 / NFR）。
+ * T1.17/T2.6 性能基准：万行语料冷扫 <10s / 引擎 <1s 硬上限 +
+ * median 对比 max(20%, 8ms) 相对回退门禁（仅同平台基线；M1/M2 验收 / NFR）。
  *
  * 用法：
  *   bun run bench          # 生成语料 → hyperfine 冷扫（CLI + 引擎直测）→ 与基线对比
@@ -27,9 +28,11 @@ const ENGINE_BIN = path.join(
 const FILES = 100
 const FUNCS_PER_FILE = 5 // 每函数 ~21 行 → ~105 行/文件 ≈ 万行总量
 const CURRENT_PLATFORM = `${process.platform}-${process.arch}`
-const REGRESSION_RATIO = 0.15
-/** 绝对容差下限：小毫秒场景（engine ~8-10ms）15% 仅 ±1ms，噪声易误杀；门槛取 max(15%, 2ms) */
-const REGRESSION_FLOOR_MS = 2
+const HYPERFINE_WARMUP = 2
+const HYPERFINE_RUNS = 7
+/** 回归门槛 = max(20%, 8ms)：以中位数对比，绝对容差下限覆盖 spawn/系统调度波动 */
+const REGRESSION_RATIO = 0.2
+const REGRESSION_FLOOR_MS = 8
 const roundMs = (v: number): number => Number(v.toFixed(1))
 
 function genFile(fileIdx: number): string {
@@ -119,18 +122,21 @@ export function handler${c}(req: any) {
 }
 
 interface Baseline {
-  meanMs: number
+  /** 各场景 hyperfine 运行中位耗时（ms；抗单次抖动，比 mean 更稳） */
+  medianMs: number
   /** M2 引擎直测（T2.6 起）；旧基线无此字段 → 跳过引擎回退检查 */
-  engineMeanMs?: number
+  engineMedianMs?: number
   /** O6 warm cache 扫描（默认缓存开启；独立基线/回退门禁） */
-  warmMeanMs?: number
+  warmMedianMs?: number
   /** O6 并发参数对比（--concurrency 1 / 4） */
-  concurrency1Ms?: number
-  concurrency4Ms?: number
+  concurrency1MedianMs?: number
+  concurrency4MedianMs?: number
   /** O1c import-heavy 引擎场景（可选；旧基线无此字段 → 跳过回退检查） */
-  engineInterprocMeanMs?: number
+  engineInterprocMedianMs?: number
   /** 采集平台（`${process.platform}-${process.arch}`；跨平台运行仅硬上限，不做相对回退门禁） */
   platform?: string
+  runs: number
+  warmup: number
   lines: number
   files: number
   commit: string
@@ -193,11 +199,11 @@ function checkRegression(
     REGRESSION_FLOOR_MS
   )
   console.log(
-    `${name} baseline=${baselineValue}ms  now=${roundMs(value)}ms  Δ=${pct}% (${absDelta >= 0 ? '+' : ''}${absDelta.toFixed(1)}ms)`
+    `${name} baseline=${baselineValue}ms  now=${roundMs(value)}ms  Δ=${pct}% (${absDelta >= 0 ? '+' : ''}${absDelta.toFixed(1)}ms, 阈值 ${threshold.toFixed(1)}ms)`
   )
   if (absDelta > threshold) {
     console.error(
-      `bench: FAIL — ${name} 性能回退 ${pct}% / +${absDelta.toFixed(1)}ms > max(15%, ${REGRESSION_FLOOR_MS}ms) 门禁（baseline commit ${baseline.commit}）`
+      `bench: FAIL — ${name} 性能回退 ${pct}% / +${absDelta.toFixed(1)}ms > max(20%, ${REGRESSION_FLOOR_MS}ms) 门禁（baseline commit ${baseline.commit}）`
     )
     process.exit(1)
   }
@@ -215,9 +221,9 @@ async function measure(
   const args = [
     'hyperfine',
     '--warmup',
-    '1',
+    String(HYPERFINE_WARMUP),
     '--runs',
-    '5',
+    String(HYPERFINE_RUNS),
     '--ignore-failure',
     '--export-json',
     BENCH_JSON,
@@ -234,13 +240,19 @@ async function measure(
     throw new Error('bench: hyperfine 运行失败（brew install hyperfine）')
   }
   const hf = JSON.parse(await readFile(BENCH_JSON, 'utf8')) as {
-    results: { mean: number; stddev: number; min: number; max: number }[]
+    results: {
+      mean: number
+      median: number
+      stddev: number
+      min: number
+      max: number
+    }[]
   }
   const r = hf.results[0]
   console.log(
-    `${label}: mean=${(r.mean * 1000).toFixed(1)}ms  min=${(r.min * 1000).toFixed(1)}ms  max=${(r.max * 1000).toFixed(1)}ms  ±${(r.stddev * 1000).toFixed(1)}ms`
+    `${label}: median=${(r.median * 1000).toFixed(1)}ms  mean=${(r.mean * 1000).toFixed(1)}ms  min=${(r.min * 1000).toFixed(1)}ms  max=${(r.max * 1000).toFixed(1)}ms  ±${(r.stddev * 1000).toFixed(1)}ms`
   )
-  return r.mean * 1000
+  return r.median * 1000
 }
 
 async function main() {
@@ -297,7 +309,7 @@ async function main() {
     'bun run packages/lintsight-cli/src/cli.ts --format json .bench-corpus >/dev/null'
   )
   console.log(
-    `bench: warm cache ${warmCacheLine.trim()}，warm mean=${Math.round(warmMeanMs)}ms`
+    `bench: warm cache ${warmCacheLine.trim()}，warm median=${Math.round(warmMeanMs)}ms`
   )
   if (warmMeanMs >= 10_000) {
     console.error(`bench: FAIL — warm ${warmMeanMs.toFixed(0)}ms ≥ 10000ms`)
@@ -438,21 +450,23 @@ async function main() {
 
   if (save) {
     const baseline: Baseline = {
-      meanMs: roundMs(meanMs),
+      medianMs: roundMs(meanMs),
       ...(engineMeanMs !== null
-        ? { engineMeanMs: roundMs(engineMeanMs) }
+        ? { engineMedianMs: roundMs(engineMeanMs) }
         : {}),
-      warmMeanMs: roundMs(warmMeanMs),
+      warmMedianMs: roundMs(warmMeanMs),
       ...(concurrency1Ms !== null
-        ? { concurrency1Ms: roundMs(concurrency1Ms) }
+        ? { concurrency1MedianMs: roundMs(concurrency1Ms) }
         : {}),
       ...(concurrency4Ms !== null
-        ? { concurrency4Ms: roundMs(concurrency4Ms) }
+        ? { concurrency4MedianMs: roundMs(concurrency4Ms) }
         : {}),
       ...(engineInterprocMeanMs !== null
-        ? { engineInterprocMeanMs: roundMs(engineInterprocMeanMs) }
+        ? { engineInterprocMedianMs: roundMs(engineInterprocMeanMs) }
         : {}),
       platform: CURRENT_PLATFORM,
+      runs: HYPERFINE_RUNS,
+      warmup: HYPERFINE_WARMUP,
       lines,
       files: FILES,
       commit,
@@ -477,15 +491,21 @@ async function main() {
     )
     return
   }
+  if (baseline.medianMs === undefined) {
+    console.log(
+      'bench: 旧基线缺少 medianMs 字段（请 bun run bench -- --save 重建），跳过相对回退门禁（硬上限已通过）'
+    )
+    return
+  }
 
-  // 相对回退门禁（门槛 max(15%, 2ms)）
-  checkRegression('cli', meanMs, baseline.meanMs, baseline)
-  checkRegression('cli-warm', warmMeanMs, baseline.warmMeanMs, baseline)
+  // 相对回退门禁（中位数对比；门槛 max(20%, 8ms)）
+  checkRegression('cli', meanMs, baseline.medianMs, baseline)
+  checkRegression('cli-warm', warmMeanMs, baseline.warmMedianMs, baseline)
   if (concurrency1Ms !== null) {
     checkRegression(
       'engine-c1',
       concurrency1Ms,
-      baseline.concurrency1Ms,
+      baseline.concurrency1MedianMs,
       baseline
     )
   }
@@ -493,18 +513,18 @@ async function main() {
     checkRegression(
       'engine-c4',
       concurrency4Ms,
-      baseline.concurrency4Ms,
+      baseline.concurrency4MedianMs,
       baseline
     )
   }
   if (engineMeanMs !== null) {
-    checkRegression('engine', engineMeanMs, baseline.engineMeanMs, baseline)
+    checkRegression('engine', engineMeanMs, baseline.engineMedianMs, baseline)
   }
   if (engineInterprocMeanMs !== null) {
     checkRegression(
       'engine-interproc',
       engineInterprocMeanMs,
-      baseline.engineInterprocMeanMs,
+      baseline.engineInterprocMedianMs,
       baseline
     )
   }

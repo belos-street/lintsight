@@ -1,23 +1,25 @@
 # O6 NFR-1 性能报告 v0.1
 
-> 日期：2026-12-31（Review 修订） · 基线提交：`ae6c247` 之后修复工作树（bench baseline 更新为 `commit: ae6c247` 时点）
+> 日期：2026-12-31（Review 修订 2） · 基线提交：`1f61125` 之后修复工作树（bench baseline 更新为 `commit: 1f61125` 时点）
 > 机器：Apple M1 Max（arm64）/ Darwin 27.2.0；Bun 1.4.2；rustc 1.98.1
 > 命令：`bun run bench` / `bun run bench -- --save`
 
 ## 1. 基准场景与结果
 
-| 场景 | 命令/说明 | 结果 |
+hyperfine 参数：`--warmup 2 --runs 7`；门禁以 **median** 对比（抗单次抖动）。
+
+| 场景 | 命令/说明 | 结果（median） |
 | --- | --- | --- |
-| A 冷扫 CLI（M1+M2 管线，`--no-cache`） | 100 文件 ~10,700 行生成语料 | **204.6ms**（min 199.6 / max 214.7） |
-| A 引擎直测（默认全核） | `lintsight-engine --root .bench-corpus` + engine-input.json | **8.9ms** ≈ **1,204,325 LOC/s**（NFR-1 预算 150k 的 ~8x） |
-| B warm cache CLI（默认缓存，二次执行） | 预热后探针 `cache: hits=100 misses=0 bypass=false`；hyperfine 5 run | **70.9ms**（min 70.3 / max 71.8，±0.6） |
-| C 并发对比 `--concurrency 1` | 与默认/4 线程输出逐字节一致 | **20.9ms** |
+| A 冷扫 CLI（M1+M2 管线，`--no-cache`） | 100 文件 ~10,700 行生成语料 | **216.4ms**（mean 217.4 / min 211.2 / max 225.9） |
+| A 引擎直测（默认全核） | `lintsight-engine --root .bench-corpus` + engine-input.json | **11.3ms** ≈ **~950k LOC/s**（NFR-1 预算 150k 的 ~6x） |
+| B warm cache CLI（默认缓存，二次执行） | 预热后探针 `cache: hits=100 misses=0 bypass=false` | **81.6ms**（mean 81.5 / min 76.6 / max 86.1） |
+| C 并发对比 `--concurrency 1` | 与默认/4 线程输出逐字节一致 | **23.1ms** |
 | C 并发对比 `--concurrency 4` | 与默认/1 线程输出逐字节一致 | **11.4ms** |
-| O1c import-heavy 引擎（35 文件 ~265 行，本地导出 helper + 多消费者） | `engine-interproc` 硬门禁 <1s | **8.2ms** |
-| D 真实语料子集（门禁外，冷扫） | dayjs/src + express/lib（local corpus 存在时） | **219ms**（exit 1，仅记录不设门禁） |
+| O1c import-heavy 引擎（35 文件 ~265 行，本地导出 helper + 多消费者） | `engine-interproc` 硬门禁 <1s | **9.3ms** |
+| D 真实语料子集（门禁外，冷扫） | dayjs/src + express/lib（local corpus 存在时） | **231ms**（exit 1，仅记录不设门禁） |
 | 内存峰值（engine 直测 / CLI warm） | `/usr/bin/time -l` maximum resident set size | 引擎 ~6.8MB / CLI(Bun) ~53MB |
 
-基线 `scripts/bench-baseline.json`（v2 schema）记录 0.1ms 精度毫秒、`platform`（`darwin-arm64`）、`meanMs/engineMeanMs/warmMeanMs/concurrency1Ms/concurrency4Ms/engineInterprocMeanMs`。`bun run bench` 对 CLI / warm / c1 / c4 / engine / engine-interproc 执行**相对回退门禁 max(15%, 2ms)**（2ms 绝对容差下限消除小毫秒整数舍入/噪声误杀）；**跨平台**（基线 `platform` 与当前不一致，如 Linux CI）跳过相对回退门禁，仅保留 <10s / <1s 硬上限；旧基线缺字段/`platform` 向后兼容跳过。
+基线 `scripts/bench-baseline.json`（v3 schema）记录 0.1ms 精度中位毫秒、`platform`（`darwin-arm64`）、`runs: 7` / `warmup: 2`、`medianMs/engineMedianMs/warmMedianMs/concurrency1MedianMs/concurrency4MedianMs/engineInterprocMedianMs`。`bun run bench` 对 CLI / warm / c1 / c4 / engine / engine-interproc 执行**相对回退门禁 max(20%, 8ms)**（8ms 绝对容差下限覆盖 spawn/系统调度波动，消除小毫秒与中速场景噪声误杀；中位数避免单次抖动）；**跨平台**（基线 `platform` 与当前不一致，如 Linux CI）跳过相对回退门禁，仅保留 <10s / <1s 硬上限；旧基线缺 `medianMs`/`platform` 向后兼容跳过。连续 3 次本地 `bun run bench` 全部通过。
 
 ## 2. 回调重放热点（O6 §2.2）
 

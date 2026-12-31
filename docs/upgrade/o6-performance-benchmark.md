@@ -1,7 +1,7 @@
 # O6 · 性能基准补强 + 热点优化
 
 > 优先级：P2 · 预估：3~5 人日 · 依赖：无（`--concurrency` 已于 2026-12-29 完成）
-> 现状：✅ **已完成（2026-12-31，Review 修订）**——NFR-1 报告见 [docs/spikes/nfr-1-performance-v0.1.md](../spikes/nfr-1-performance-v0.1.md)；含冷扫/warm cache/并发 1·4/import-heavy engine-interproc/真实语料子集（门禁外）与基准 schema 升级（0.1ms 精度 + `platform`）；相对回退门禁 = max(15%, 2ms)，跨平台基线仅执行硬上限；回调 span→node 索引已在 O1b 提前落地（本轮补 120 回调回归）。
+> 现状：✅ **已完成（2026-12-31，Review 修订 2）**——NFR-1 报告见 [docs/spikes/nfr-1-performance-v0.1.md](../spikes/nfr-1-performance-v0.1.md)；含冷扫/warm cache/并发 1·4/import-heavy engine-interproc/真实语料子集（门禁外）与基准 schema v3（0.1ms 精度 median + `platform` + runs/warmup 记录）；hyperfine `--runs 7 --warmup 2`，相对回退门禁 = max(20%, 8ms)，跨平台基线仅执行硬上限；连续 3 次 `bun run bench` 通过；回调 span→node 索引已在 O1b 提前落地（本轮补 120 回调回归）。
 
 ## 1. 目标
 
@@ -17,7 +17,7 @@
 - [x] 场景 B：**warm cache 扫描**——同一语料二次执行（默认缓存开启），记录 CLI 墙钟/命中统计（当前日志已输出 `cache: N hit / M miss`，可在 bench 子进程中捕获 stderr）；建立独立基线与回退门禁（阈值先在稳定环境实测 5 轮后冻结，不拍脑袋）；
 - [x] 场景 C：`--concurrency 1` 与 `--concurrency 4` 引擎直测对比（验证参数生效且单线程/多线程结果一致）；
 - [x] 场景 D（可选门禁外）：真实语料（corpus 仓库 export 的源文件子集）跑一次基准，输出记录不设硬门禁（避免外部 clone 影响 CI）。
-- [x] 基线 schema 升级（保持向后兼容字段读取）：`{ meanMs, engineMeanMs, warmMeanMs?, concurrency1Ms?..., lines, files, commit, date }`；`--save` 记录；超过 15% 回退 fail。
+- [x] 基线 schema v3 升级：`{ medianMs, engineMedianMs, warmMedianMs?, concurrency1MedianMs?, concurrency4MedianMs?, engineInterprocMedianMs?, platform, runs, warmup, lines, files, commit, date }`；`--save` 记录；hyperfine `--warmup 2 --runs 7` median 对比，超过 `max(20%, 8ms)` 回退 fail（跨平台基线仅硬上限）。
 - [x] 输出一份 NFR-1 报告到 `docs/spikes/`（含机器/commit/命令，作为验收证据）。
 
 ### 2.2 回调重放热点优化（`taint/`）
