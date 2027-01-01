@@ -60,6 +60,11 @@ describe('P0 安全规则契约', () => {
         file: 'fixtures/options/no-hardcoded-credentials.testfile.report-1.test.ts',
         expect: [{ line: 4, column: 3 }],
         options: { testFiles: 'report' }
+      },
+      // cleancode 误报反哺：locale/i18n 文案文件整体豁免
+      {
+        file: 'fixtures/options/locale/no-hardcoded-credentials.good-1.ts',
+        expect: []
       }
     ]
     const { tester, results } = await runCases(
@@ -84,7 +89,8 @@ describe('P0 安全规则契约', () => {
         expect: [{ line: 3, column: 10 }]
       },
       { file: 'fixtures/ts/no-unsafe-regex.good-1.ts', expect: [] },
-      { file: 'fixtures/ts/no-unsafe-regex.good-2.ts', expect: [] }
+      { file: 'fixtures/ts/no-unsafe-regex.good-2.ts', expect: [] },
+      { file: 'fixtures/ts/no-unsafe-regex.good-3.ts', expect: [] }
     ]
     const { tester, results } = await runCases(
       'lintsight/no-unsafe-regex',
@@ -286,7 +292,8 @@ describe('P0 安全规则契约', () => {
         expect: [{ line: 3, column: 3 }]
       },
       { file: 'fixtures/ts/no-innerhtml-assignment.good-1.ts', expect: [] },
-      { file: 'fixtures/ts/no-innerhtml-assignment.good-2.ts', expect: [] }
+      { file: 'fixtures/ts/no-innerhtml-assignment.good-2.ts', expect: [] },
+      { file: 'fixtures/ts/no-innerhtml-assignment.good-3.ts', expect: [] }
     ]
     const { tester, results } = await runCases(
       'lintsight/no-innerhtml-assignment',
@@ -310,7 +317,8 @@ describe('P0 安全规则契约', () => {
         expect: [{ line: 3, column: 13 }]
       },
       { file: 'fixtures/ts/no-sql-concat.good-1.ts', expect: [] },
-      { file: 'fixtures/ts/no-sql-concat.good-2.ts', expect: [] }
+      { file: 'fixtures/ts/no-sql-concat.good-2.ts', expect: [] },
+      { file: 'fixtures/ts/no-sql-concat.good-3.ts', expect: [] }
     ]
     const { tester, results } = await runCases('lintsight/no-sql-concat', cases)
     for (const c of cases) tester.expect(results, c)

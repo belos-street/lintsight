@@ -26,6 +26,7 @@ import {
 } from '@lintsight/diagnostic'
 import {
   ensureGitignore,
+  isIdentifierUsedInTemplate,
   isInPlaceVirtualPath,
   virtualizeVue,
   writebackFix,
@@ -188,6 +189,27 @@ function buildRootLabels(roots: readonly string[]): Map<string, string> {
     labels.set(root, label)
   })
   return labels
+}
+
+/** 无 lintsight.config.json 时的 oxlint 配置回退发现（显式 oxlint.json 避免依赖 oxlint 自动发现名） */
+function resolveFallbackOxlintConfig(cwd: string): string | undefined {
+  for (const name of ['.oxlintrc.json', 'oxlint.json']) {
+    const candidate = path.join(cwd, name)
+    if (existsSync(candidate)) return candidate
+  }
+  return undefined
+}
+
+/** Vue 虚拟块（只含 script）诊断降噪：模板引用的标识符不算未使用；原 .vue 非空文件不算 empty-file */
+function isVueVirtualDiagnosticFalsePositive(
+  ruleId: string,
+  message: string,
+  source: string
+): boolean {
+  if (ruleId.endsWith('/no-empty-file')) return true
+  if (!ruleId.endsWith('/no-unused-vars')) return false
+  const m = /['"]([A-Za-z_$][\w$]*)['"]/.exec(message)
+  return m ? isIdentifierUsedInTemplate(source, m[1]) : false
 }
 
 /** O7 显示路径口径（多外部根无碰撞）：
@@ -596,9 +618,17 @@ async function runPipelineInner(
       useGitignore = generated.useGitignore
       logger.info(`config: ${configFile} → ${oxlintrcPath}`)
     } else {
-      logger.info(
-        'no lintsight.config.json found, falling back to oxlint config discovery'
-      )
+      const fallbackOxlintConfig = resolveFallbackOxlintConfig(cwd)
+      if (fallbackOxlintConfig) {
+        oxlintrcPath = fallbackOxlintConfig
+        logger.info(
+          `no lintsight.config.json found, using oxlint config: ${fallbackOxlintConfig}`
+        )
+      } else {
+        logger.info(
+          'no lintsight.config.json found, falling back to oxlint config discovery'
+        )
+      }
     }
   } catch (e) {
     return { exitCode: 2, report: null, error: (e as Error).message }
@@ -689,16 +719,31 @@ async function runPipelineInner(
       scanAbs: abs,
       contentAbs: abs,
       storeRel: displayPaths.get(abs) ?? normalizeFilePath(abs, cwd),
-      rawKey: rawKeyOf(abs)
+      rawKey: rawKeyOf(abs),
+      isVue: false
     })),
     ...vues.map((v) => ({
       scanAbs: v.virtualAbs,
       contentAbs: v.originalAbs,
       storeRel:
         displayPaths.get(v.originalAbs) ?? v.originalRel.replace(/\\/g, '/'),
-      rawKey: rawKeyOf(v.virtualAbs)
+      rawKey: rawKeyOf(v.virtualAbs),
+      isVue: true
     }))
   ]
+  const unitByStoreRel = new Map(units.map((u) => [u.storeRel, u]))
+  const vueSourceCache = new Map<string, Promise<string>>()
+  const vueSourceFor = (storeRel: string): Promise<string> => {
+    const cached = vueSourceCache.get(storeRel)
+    if (cached) return cached
+    const abs =
+      contentAbsByStoreRel.get(storeRel) ?? path.resolve(cwd, storeRel)
+    const p = Bun.file(abs)
+      .text()
+      .catch(() => '')
+    vueSourceCache.set(storeRel, p)
+    return p
+  }
 
   // O4 指纹 v2：按文件按需读取源码一次建 LineIndex（避免每条诊断重复 IO）；
   // 读取失败 fail-open 为空索引（指纹仍确定性可算）。
@@ -872,8 +917,20 @@ async function runPipelineInner(
       }
       await Promise.all(
         misses.map(async (m) => {
-          const raws = rawByStoreRel.get(m.storeRel)
+          let raws = rawByStoreRel.get(m.storeRel)
           if (!raws || raws.length === 0) return
+          if (unitByStoreRel.get(m.storeRel)?.isVue) {
+            const source = await vueSourceFor(m.storeRel)
+            raws = raws.filter(
+              (d) =>
+                !isVueVirtualDiagnosticFalsePositive(
+                  d.ruleId,
+                  d.message,
+                  source
+                )
+            )
+            if (raws.length === 0) return
+          }
           const lineIndex = await lineIndexFor(m.storeRel)
           results.set(
             m.storeRel,

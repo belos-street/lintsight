@@ -40,7 +40,8 @@ export default {
         '键名命中但值为占位/空/非凭证语义（长度 < 6 的字符串不触发）',
         '值与键名自指（normalize 后相同，如 ACCESS_TOKEN = "access_token"）——值只是键名的机器形式复述，零信息量（T1.19 #3 误报反哺：hono 项目 cookie 名常量）',
         '裸 token 属性承载非凭证语义（语言学词元/设计 token 等）：值不含数字/非字母字符且长度 < 12 时不触发（Lexio 项目 diffTokens 词元误报实证，T1.19 #2）',
-        "测试文件（*.test.* / *.spec.* / test(s)/ / __tests__/）默认豁免，options 传 { testFiles: 'report' } 恢复报告"
+        "测试文件（*.test.* / *.spec.* / test(s)/ / __tests__/）默认豁免，options 传 { testFiles: 'report' } 恢复报告",
+        'i18n/locale 文案文件（路径含 locale(s)/i18n/lang/translations 段）整体豁免：tokenTip/回收token 等键是 UI 文案而非凭证（cleancode 项目 7 例误报反哺）'
       ]
     }
   },
@@ -54,6 +55,14 @@ export default {
     const testFile = isTestFile(context.filename)
     // create 顶部提前返回：豁免时零 visitor 注册，逐 visitor 判断零成本
     if (testFile && policy === 'exempt') return {}
+    // 本地化文案文件整体豁免：键名命中 token 的文案（tokenTip/回收token 等）不是凭证
+    if (
+      /(?:^|[\\/])(?:locales?|i18n|lang|translations?)(?:[\\/]|$)/i.test(
+        context.filename ?? ''
+      )
+    ) {
+      return {}
+    }
 
     const NAME =
       /(password|passwd|pwd|secret|token|api[_-]?key|apikey|private[_-]?key|access[_-]?key)/i

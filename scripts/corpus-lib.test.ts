@@ -82,6 +82,28 @@ describe('corpus-lib: 双报检测', () => {
     ])
   })
 
+  test('语义独立白名单：sync-io + path-traversal 同位置不算双报；其他组合仍算', () => {
+    const engineDiag = (
+      ruleId: string,
+      owner: 'lintsight-engine' | 'lintsight-js'
+    ): LintsightDiagnostic => ({
+      ...diag(ruleId, 'oxlint-native', 'a.ts', 12, 14),
+      owner
+    })
+    expect(
+      detectDoubleReports([
+        engineDiag('lintsight-engine/no-path-traversal', 'lintsight-engine'),
+        engineDiag('lintsight/no-sync-io-in-async', 'lintsight-js')
+      ])
+    ).toHaveLength(0)
+    expect(
+      detectDoubleReports([
+        engineDiag('lintsight-engine/no-path-traversal', 'lintsight-engine'),
+        engineDiag('lintsight/no-non-literal-fs-filename', 'lintsight-js')
+      ])
+    ).toHaveLength(1)
+  })
+
   test('双报事件按 file+offset 确定性排序', () => {
     const events = detectDoubleReports([
       diag('lintsight/no-empty-catch', 'lintsight-js', 'b.ts', 5, 1),

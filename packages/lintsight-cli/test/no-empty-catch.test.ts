@@ -34,6 +34,16 @@ const cases = [
     file: 'fixtures/options/no-empty-catch.allowcomments.bad-1.ts', // 无注释 → 仍报
     expect: [{ line: 5, column: 5 }],
     options: { allowComments: true }
+  },
+  // review 优化：allowComments 默认开启（注释占位 = 有意忽略）→ 默认放行；显式 false 恢复严格
+  {
+    file: 'fixtures/options/no-empty-catch.default-comment.good-1.ts',
+    expect: []
+  },
+  {
+    file: 'fixtures/options/no-empty-catch.allowcomments.strict-bad-1.ts',
+    expect: [{ line: 5, column: 5 }],
+    options: { allowComments: false }
   }
 ]
 

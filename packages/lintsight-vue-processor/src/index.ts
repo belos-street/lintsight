@@ -124,6 +124,53 @@ export function selectScriptBlock(source: string): SelectedScript {
   }
 }
 
+/** PascalCase/camelCase → kebab-case（Vue 模板组件标签解析启发） */
+function toKebabCase(name: string): string {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
+    .replace(/_/g, '-')
+    .toLowerCase()
+}
+
+/** 提取 SFC 模板区域（移除 script/style 块；允许嵌套 <template #slot>） */
+export function extractSfcTemplate(source: string): string {
+  const withoutScripts = source.replace(
+    /<script\b[^>]*>[\s\S]*?<\/script>/gi,
+    ''
+  )
+  const withoutStyles = withoutScripts.replace(
+    /<style\b[^>]*>[\s\S]*?<\/style>/gi,
+    ''
+  )
+  const start = withoutStyles.search(/<template\b[^>]*>/i)
+  if (start < 0) return ''
+  const close = withoutStyles.toLowerCase().lastIndexOf('</template>')
+  if (close < start) return withoutStyles.slice(start)
+  return withoutStyles.slice(start, close + '</template>'.length)
+}
+
+function hasTemplateToken(template: string, token: string): boolean {
+  if (!token) return false
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?<![A-Za-z0-9_$-])${escaped}(?![A-Za-z0-9_$-])`).test(
+    template
+  )
+}
+
+/** `.vue` 虚拟块只含 script；判断标识符是否在模板中被引用（含 PascalCase→kebab-case 组件标签） */
+export function isIdentifierUsedInTemplate(
+  source: string,
+  identifier: string
+): boolean {
+  if (!identifier) return false
+  const template = extractSfcTemplate(source)
+  if (!template) return false
+  if (hasTemplateToken(template, identifier)) return true
+  const kebab = toKebabCase(identifier)
+  return kebab !== identifier && hasTemplateToken(template, kebab)
+}
+
 /** 构建 1:1 行号对齐的虚拟文件内容（非 script 行全部置空） */
 export function buildVirtualContent(
   source: string,

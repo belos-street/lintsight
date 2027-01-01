@@ -13,7 +13,7 @@ import {
   parseEngineRecord,
   runEngine
 } from '../src/engine-bridge'
-import { runOxlint } from '../src/oxlint-bridge'
+import { chunkPathsForArgv, runOxlint } from '../src/oxlint-bridge'
 import { runPipeline } from '../src/pipeline'
 
 const TMP = await mkdtemp(path.join(tmpdir(), 'lintsight-protocol-robust-'))
@@ -208,6 +208,24 @@ describe('O5 parseEngineRecord 边界与随机畸形记录', () => {
         expect(Number.isInteger(parsed.value.span.offset)).toBe(true)
       }
     }
+  })
+})
+
+describe('O5 大仓库参数分块（E2BIG 防护）', () => {
+  test('chunkPathsForArgv：按字符预算保序分块；单条超预算不丢', () => {
+    const paths = ['/aaaa.ts', '/bbbb.ts', '/cccc.ts']
+    expect(chunkPathsForArgv(paths, 18)).toEqual([
+      ['/aaaa.ts', '/bbbb.ts'],
+      ['/cccc.ts']
+    ])
+    expect(chunkPathsForArgv(paths, 9)).toEqual([
+      ['/aaaa.ts'],
+      ['/bbbb.ts'],
+      ['/cccc.ts']
+    ])
+    const huge = `/${'x'.repeat(100)}.ts`
+    expect(chunkPathsForArgv([huge, '/a.ts'], 10)).toEqual([[huge], ['/a.ts']])
+    expect(chunkPathsForArgv([], 10)).toEqual([[]])
   })
 })
 

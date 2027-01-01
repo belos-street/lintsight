@@ -1,7 +1,8 @@
 /**
  * no-empty-catch —— P0 正确性（已上线首条）。
  * 与 no-swallowed-promise-error 分工：本条管 catch 块「零语句」；与 no-empty-promise-catch 分工：那条管 promise 链回调面。
- * 选项（T1.13）：allowComments=true 时，catch 内含注释占位则放行（默认关闭，行为与 ESLint no-empty 对齐）。
+ * 选项（T1.13 / review 优化）：allowComments 默认 true——catch 内含注释占位视为显式有意忽略并放行；
+ * 传 { allowComments: false } 恢复 ESLint no-empty 的严格零语句告警。
  */
 export default {
   meta: {
@@ -29,10 +30,11 @@ export default {
         '空 catch 会静默吞掉错误，掩盖线上故障的根因；应处理、记录或重新抛出。',
       badExamples: ['try { risky(); } catch (e) {}'],
       goodExamples: [
-        'try { risky(); } catch (e) { logger.error(e); throw e; }'
+        'try { risky(); } catch (e) { logger.error(e); throw e; }',
+        'try { cleanup() } catch { /* best-effort：忽略已退出进程的 kill 错误 */ }'
       ],
       falsePositives: [
-        '注释占位的 catch 默认仍告警（零语句即触发）；allowComments 选项可放行，默认关闭'
+        '零语句但含注释占位的有意忽略默认放行（cleancode/anzai 实测噪音反哺）；传 { allowComments: false } 可要求必须写处理语句'
       ]
     }
   },
@@ -41,7 +43,7 @@ export default {
     const opts = Array.isArray(context.options)
       ? (context.options[0] ?? {})
       : (context.options ?? {})
-    const allowComments = opts.allowComments === true
+    const allowComments = opts.allowComments !== false
     return {
       CatchClause(node) {
         const statements = node.body?.body ?? []

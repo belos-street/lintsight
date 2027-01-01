@@ -24,10 +24,11 @@ var no_empty_catch_default = {
         '空 catch 会静默吞掉错误，掩盖线上故障的根因；应处理、记录或重新抛出。',
       badExamples: ['try { risky(); } catch (e) {}'],
       goodExamples: [
-        'try { risky(); } catch (e) { logger.error(e); throw e; }'
+        'try { risky(); } catch (e) { logger.error(e); throw e; }',
+        'try { cleanup() } catch { /* best-effort：忽略已退出进程的 kill 错误 */ }'
       ],
       falsePositives: [
-        '注释占位的 catch 默认仍告警（零语句即触发）；allowComments 选项可放行，默认关闭'
+        '零语句但含注释占位的有意忽略默认放行（cleancode/anzai 实测噪音反哺）；传 { allowComments: false } 可要求必须写处理语句'
       ]
     }
   },
@@ -35,7 +36,7 @@ var no_empty_catch_default = {
     const opts = Array.isArray(context.options)
       ? (context.options[0] ?? {})
       : (context.options ?? {})
-    const allowComments = opts.allowComments === true
+    const allowComments = opts.allowComments !== false
     return {
       CatchClause(node) {
         const statements = node.body?.body ?? []
@@ -544,6 +545,13 @@ var no_empty_promise_catch_default = {
     typeRequirement: 'none',
     tags: [],
     fixable: undefined,
+    schema: [
+      {
+        type: 'object',
+        properties: { allowComments: { type: 'boolean' } },
+        additionalProperties: false
+      }
+    ],
     messages: {
       emptyCatchCallback:
         '.catch() handler is empty: the rejection is silently swallowed. Handle the error or rethrow it. (no-empty-promise-catch)'
@@ -557,13 +565,45 @@ var no_empty_promise_catch_default = {
       falsePositives: [
         '命名处理器（.catch(handleError)）无法证明为空，保守不报',
         'promise 链隔离层：catch 后的原 promise 仍暴露给调用方（如 writeQueue.set(id, next.catch(() => {})); return next），错误未被实际吞掉——text-rpg storage.ts 实测误报（T1.19 首例标注，confidence high→medium）',
-        'best-effort 清理：临时文件删除等收尾操作失败无需处理（如 unlink(virtualFile).catch(() => {})）——lintsight 自身 pipeline dogfood 实测（T2.4）'
+        'best-effort 清理：临时文件删除等收尾操作失败无需处理（如 unlink(virtualFile).catch(() => {})）——lintsight 自身 pipeline dogfood 实测（T2.4）',
+        '显式 void / catch 块内错误回报 / finally 清理中的 .catch(() => {}) 视为有意 best-effort（anzai 后端 SSE/清理误报反哺）',
+        '回调内注释占位默认放行（allowComments 默认 true；传 false 恢复严格）'
       ]
     }
   },
   create(context) {
+    const opts = Array.isArray(context.options)
+      ? (context.options[0] ?? {})
+      : (context.options ?? {})
+    const allowComments = opts.allowComments !== false
+    function isIntentionalErrorContext(node) {
+      let child = node
+      let cur = node.parent
+      while (cur) {
+        if (cur.type === 'UnaryExpression' && cur.operator === 'void')
+          return true
+        if (cur.type === 'CatchClause') return true
+        if (
+          cur.type === 'TryStatement' &&
+          cur.finalizer &&
+          cur.finalizer === child
+        )
+          return true
+        if (
+          cur.type === 'FunctionDeclaration' ||
+          cur.type === 'FunctionExpression' ||
+          cur.type === 'ArrowFunctionExpression' ||
+          cur.type === 'Program'
+        )
+          break
+        child = cur
+        cur = cur.parent
+      }
+      return false
+    }
     return {
       CallExpression(node) {
+        if (isIntentionalErrorContext(node)) return
         const callee = node.callee
         if (
           callee?.type !== 'MemberExpression' ||
@@ -577,9 +617,14 @@ var no_empty_promise_catch_default = {
             cb.type === 'FunctionExpression') &&
           ((cb.body?.type === 'BlockStatement' && cb.body.body.length === 0) ||
             (cb.body?.type === 'Identifier' && cb.body.name === 'undefined'))
-        if (isEmpty) {
-          context.report({ node, messageId: 'emptyCatchCallback' })
+        if (!isEmpty) return
+        if (
+          allowComments &&
+          (context.sourceCode?.getCommentsInside?.(cb) ?? []).length > 0
+        ) {
+          return
         }
+        context.report({ node, messageId: 'emptyCatchCallback' })
       }
     }
   }
@@ -825,7 +870,8 @@ var no_hardcoded_credentials_default = {
         '键名命中但值为占位/空/非凭证语义（长度 < 6 的字符串不触发）',
         '值与键名自指（normalize 后相同，如 ACCESS_TOKEN = "access_token"）——值只是键名的机器形式复述，零信息量（T1.19 #3 误报反哺：hono 项目 cookie 名常量）',
         '裸 token 属性承载非凭证语义（语言学词元/设计 token 等）：值不含数字/非字母字符且长度 < 12 时不触发（Lexio 项目 diffTokens 词元误报实证，T1.19 #2）',
-        "测试文件（*.test.* / *.spec.* / test(s)/ / __tests__/）默认豁免，options 传 { testFiles: 'report' } 恢复报告"
+        "测试文件（*.test.* / *.spec.* / test(s)/ / __tests__/）默认豁免，options 传 { testFiles: 'report' } 恢复报告",
+        'i18n/locale 文案文件（路径含 locale(s)/i18n/lang/translations 段）整体豁免：tokenTip/回收token 等键是 UI 文案而非凭证（cleancode 项目 7 例误报反哺）'
       ]
     }
   },
@@ -836,6 +882,13 @@ var no_hardcoded_credentials_default = {
     const policy = opts.testFiles ?? 'exempt'
     const testFile = isTestFile(context.filename)
     if (testFile && policy === 'exempt') return {}
+    if (
+      /(?:^|[\\/])(?:locales?|i18n|lang|translations?)(?:[\\/]|$)/i.test(
+        context.filename ?? ''
+      )
+    ) {
+      return {}
+    }
     const NAME =
       /(password|passwd|pwd|secret|token|api[_-]?key|apikey|private[_-]?key|access[_-]?key)/i
     function isSuspectName(name) {
@@ -922,12 +975,13 @@ var no_unsafe_regex_default = {
       badExamples: ['/(a+)+$/', 'new RegExp("(\\\\d+)*\\\\d")'],
       goodExamples: ['/^[a-z]+\\d{4}$/', 'new RegExp("^\\\\d{4}-\\\\d{2}$")'],
       falsePositives: [
-        '特征法对已被锚定/原子组约束的写法仍会告警，按需行内 ignore'
+        '特征法对已被锚定/原子组约束的写法仍会告警，按需行内 ignore',
+        '字符类内的 * / + 是字面量而非量词：[^*]+ / [a-z+]+ 不触发（anzai markdown 误报反哺）'
       ]
     }
   },
   create(context) {
-    const NESTED = /\((?:[^()\\]|\\.)*[+*]\)\s*[+*{]|\[[^\]\\]*[+*]\]\s*[+*{]/
+    const NESTED = /\((?:[^()\\]|\\.)*[+*]\)\s*[+*{]|\[[^\]\\]*\][+*]\s*[+*{]/
     function checkPattern(node, pattern) {
       if (typeof pattern === 'string' && NESTED.test(pattern)) {
         context.report({ node, messageId: 'unsafeRegex' })
@@ -1545,15 +1599,67 @@ var no_innerhtml_assignment_default = {
         'el.textContent = userInput'
       ],
       falsePositives: [
-        '右值已过 DOMPurify 等净化器的场景（taint 版可识别 sanitizer）'
+        '右值已过 DOMPurify 等净化器的场景（taint 版可识别 sanitizer）',
+        '净化器启发式：调用名含 sanitize/escape/purify/renderMarkdown 等视为已净化（anzai renderMarkdown/escapeHtml 误报反哺）；无法证明自定义净化器安全时按需 ignore',
+        '静态拼接：模板插值仅含全大写常量标识符（STYLE/AVATAR/ICON_X 等导入静态常量）或净化器调用时不报（anzai widget 误报反哺）'
       ]
     }
   },
   create(context) {
-    function isStaticHtml(node) {
-      if (node?.type === 'Literal' && typeof node.value === 'string')
-        return true
-      if (node?.type === 'TemplateLiteral') return node.expressions.length === 0
+    const SAFE_CALL =
+      /(?:^|[_$])(?:sanitize|sanitizeHtml|escape|escapeHtml|purify|renderMarkdown|renderSafe|safeHtml|toSafeHtml)$/i
+    const STATIC_CONST_NAME = /^[A-Z][A-Z0-9_]*$/
+    function safeCallName(node) {
+      const callee = node?.callee
+      if (!callee) return null
+      if (callee.type === 'Identifier') return callee.name
+      if (
+        callee.type === 'MemberExpression' &&
+        callee.property?.type === 'Identifier'
+      )
+        return callee.property.name
+      return null
+    }
+    function isSafeHtml(node) {
+      if (!node) return false
+      if (node.type === 'Literal' && typeof node.value === 'string') return true
+      if (node.type === 'TemplateLiteral') {
+        return (node.expressions ?? []).every(isSafeTemplateExpr)
+      }
+      if (node.type === 'Identifier') return STATIC_CONST_NAME.test(node.name)
+      if (node.type === 'CallExpression') {
+        const name = safeCallName(node)
+        return typeof name === 'string' && SAFE_CALL.test(name)
+      }
+      if (node.type === 'ConditionalExpression') {
+        return isSafeHtml(node.consequent) && isSafeHtml(node.alternate)
+      }
+      if (node.type === 'BinaryExpression' && node.operator === '+') {
+        return isSafeHtml(node.left) && isSafeHtml(node.right)
+      }
+      if (node.type === 'ChainExpression') return isSafeHtml(node.expression)
+      return false
+    }
+    function isSafeTemplateExpr(node) {
+      if (!node) return false
+      if (node.type === 'Literal') {
+        return typeof node.value === 'string' || typeof node.value === 'number'
+      }
+      if (node.type === 'Identifier') return STATIC_CONST_NAME.test(node.name)
+      if (node.type === 'CallExpression') {
+        const name = safeCallName(node)
+        return typeof name === 'string' && SAFE_CALL.test(name)
+      }
+      if (node.type === 'TemplateLiteral') return isSafeHtml(node)
+      if (node.type === 'ConditionalExpression') {
+        return (
+          isSafeTemplateExpr(node.consequent) &&
+          isSafeTemplateExpr(node.alternate)
+        )
+      }
+      if (node.type === 'BinaryExpression' && node.operator === '+') {
+        return isSafeTemplateExpr(node.left) && isSafeTemplateExpr(node.right)
+      }
       return false
     }
     const SINKS = new Set(['innerHTML', 'outerHTML'])
@@ -1565,7 +1671,7 @@ var no_innerhtml_assignment_default = {
           target.property?.type === 'Identifier' &&
           SINKS.has(target.property.name)
         ) {
-          if (!isStaticHtml(node.right)) {
+          if (!isSafeHtml(node.right)) {
             context.report({
               node,
               messageId: 'htmlSink',
@@ -1585,7 +1691,7 @@ var no_innerhtml_assignment_default = {
             callee.property.name === 'writeln')
         ) {
           const arg0 = node.arguments?.[0]
-          if (arg0 && !isStaticHtml(arg0)) {
+          if (arg0 && !isSafeHtml(arg0)) {
             context.report({
               node,
               messageId: 'htmlSink',
@@ -1620,16 +1726,234 @@ var no_sql_concat_default = {
         "'SELECT ... WHERE name = ' + name"
       ],
       goodExamples: ["db.query('SELECT * FROM users WHERE id = ?', [id])"],
-      falsePositives: ['以 SQL 关键词开头但非 SQL 的文案拼接（命名避让）']
+      falsePositives: [
+        '以 SQL 关键词开头但非 SQL 的文案拼接（命名避让）',
+        '参数化查询构建器：模板只插值固定 SQL 片段/数值索引/$n 占位符（局部 map/join/辅助函数/常量推导且不插入外部字符串值）→ 不报（anzai buildKeywordQuery 误报反哺）'
+      ]
     }
   },
   create(context) {
     const SQL_START = /^\s*(select|insert|update|delete)\b/i
+    const MAX_DEPTH = 40
+    const isFunctionNode = (n) =>
+      n &&
+      (n.type === 'FunctionDeclaration' ||
+        n.type === 'FunctionExpression' ||
+        n.type === 'ArrowFunctionExpression')
+    const putDecl = (map, name, value) => {
+      if (!name) return
+      if (map.has(name)) map.set(name, null)
+      else map.set(name, value)
+    }
+    const collectStmt = (stmt, map) => {
+      if (!stmt) return
+      switch (stmt.type) {
+        case 'VariableDeclaration':
+          for (const d of stmt.declarations ?? []) {
+            if (d.id?.type === 'Identifier')
+              putDecl(map, d.id.name, d.init ?? null)
+          }
+          break
+        case 'FunctionDeclaration':
+          if (stmt.id?.type === 'Identifier') putDecl(map, stmt.id.name, stmt)
+          break
+        case 'ExportNamedDeclaration':
+        case 'ExportDefaultDeclaration':
+          if (stmt.declaration) collectStmt(stmt.declaration, map)
+          break
+        case 'BlockStatement':
+          for (const child of stmt.body ?? []) collectStmt(child, map)
+          break
+        case 'IfStatement':
+          collectStmt(stmt.consequent, map)
+          collectStmt(stmt.alternate, map)
+          break
+        case 'ForStatement':
+          if (stmt.init?.type === 'VariableDeclaration')
+            collectStmt(stmt.init, map)
+          collectStmt(stmt.body, map)
+          break
+        case 'ForOfStatement':
+        case 'ForInStatement':
+          collectStmt(stmt.body, map)
+          break
+        case 'WhileStatement':
+        case 'DoWhileStatement':
+          collectStmt(stmt.body, map)
+          break
+        case 'TryStatement':
+          collectStmt(stmt.block, map)
+          if (stmt.handler) collectStmt(stmt.handler.body, map)
+          collectStmt(stmt.finalizer, map)
+          break
+        case 'SwitchStatement':
+          for (const c of stmt.cases ?? []) {
+            for (const child of c.consequent ?? []) collectStmt(child, map)
+          }
+          break
+        case 'LabeledStatement':
+          collectStmt(stmt.body, map)
+          break
+        default:
+          break
+      }
+    }
+    const buildScopes = (node) => {
+      const scopes = []
+      let cur = node.parent
+      while (cur) {
+        if (cur.type === 'Program' || isFunctionNode(cur)) {
+          const map = new Map()
+          if (cur.type === 'Program') {
+            for (const stmt of cur.body ?? []) collectStmt(stmt, map)
+          } else if (cur.body?.type === 'BlockStatement') {
+            for (const stmt of cur.body.body ?? []) collectStmt(stmt, map)
+          }
+          scopes.push(map)
+        }
+        cur = cur.parent
+      }
+      return scopes
+    }
+    const lookupIdentifier = (name, scopes) => {
+      for (const scope of scopes) {
+        if (scope.has(name)) return { found: true, value: scope.get(name) }
+      }
+      return { found: false, value: null }
+    }
+    const resolveCallable = (node, scopes) => {
+      if (!node) return null
+      if (isFunctionNode(node)) return node
+      if (node.type === 'Identifier') {
+        const found = lookupIdentifier(node.name, scopes)
+        if (found.found && isFunctionNode(found.value)) return found.value
+      }
+      return null
+    }
+    const evalFunctionBody = (fn, scopes, bindings, depth) => {
+      if (!fn || depth > MAX_DEPTH) return false
+      const body = fn.body
+      if (!body) return false
+      if (body.type !== 'BlockStatement') {
+        return isSafeExpression(body, scopes, bindings, depth + 1)
+      }
+      const stmts = body.body ?? []
+      if (stmts.length !== 1 || stmts[0].type !== 'ReturnStatement')
+        return false
+      return stmts[0].argument
+        ? isSafeExpression(stmts[0].argument, scopes, bindings, depth + 1)
+        : false
+    }
+    const isSafeCall = (node, scopes, bindings, depth) => {
+      const callee = node.callee
+      if (!callee) return false
+      if (
+        callee.type === 'MemberExpression' &&
+        !callee.computed &&
+        callee.property?.type === 'Identifier'
+      ) {
+        const prop = callee.property.name
+        if (prop === 'map') {
+          const fn = resolveCallable(node.arguments?.[0], scopes)
+          if (!fn) return false
+          const params = fn.params ?? []
+          const cbBindings = new Map()
+          for (let i = 0; i < params.length; i++) {
+            const p = params[i]
+            if (p?.type !== 'Identifier') return false
+            cbBindings.set(p.name, i === 1)
+          }
+          return evalFunctionBody(fn, scopes, cbBindings, depth + 1)
+        }
+        if (prop === 'join') {
+          if (!isSafeExpression(callee.object, scopes, bindings, depth + 1))
+            return false
+          const sep = node.arguments?.[0]
+          return sep ? isSafeExpression(sep, scopes, bindings, depth + 1) : true
+        }
+        return false
+      }
+      if (callee.type === 'Identifier') {
+        const fn = resolveCallable(callee, scopes)
+        if (!fn) return false
+        const args = node.arguments ?? []
+        const params = fn.params ?? []
+        if (params.length !== args.length) return false
+        const fnBindings = new Map()
+        for (let i = 0; i < params.length; i++) {
+          const p = params[i]
+          if (p?.type !== 'Identifier') return false
+          fnBindings.set(
+            p.name,
+            isSafeExpression(args[i], scopes, bindings, depth + 1)
+          )
+        }
+        return evalFunctionBody(fn, scopes, fnBindings, depth + 1)
+      }
+      return false
+    }
+    function isSafeExpression(expr, scopes, bindings, depth) {
+      if (!expr || depth > MAX_DEPTH) return false
+      switch (expr.type) {
+        case 'Literal':
+          return true
+        case 'TemplateLiteral':
+          return (expr.expressions ?? []).every((e) =>
+            isSafeExpression(e, scopes, bindings, depth + 1)
+          )
+        case 'BinaryExpression':
+          return (
+            ['+', '-', '*', '/', '%', '**'].includes(expr.operator) &&
+            isSafeExpression(expr.left, scopes, bindings, depth + 1) &&
+            isSafeExpression(expr.right, scopes, bindings, depth + 1)
+          )
+        case 'UnaryExpression':
+          return (
+            ['+', '-', '~', '!', 'void'].includes(expr.operator) &&
+            isSafeExpression(expr.argument, scopes, bindings, depth + 1)
+          )
+        case 'MemberExpression':
+          return (
+            !expr.computed &&
+            expr.property?.type === 'Identifier' &&
+            expr.property.name === 'length'
+          )
+        case 'ConditionalExpression':
+          return (
+            isSafeExpression(expr.consequent, scopes, bindings, depth + 1) &&
+            isSafeExpression(expr.alternate, scopes, bindings, depth + 1)
+          )
+        case 'LogicalExpression':
+          return (
+            isSafeExpression(expr.left, scopes, bindings, depth + 1) &&
+            isSafeExpression(expr.right, scopes, bindings, depth + 1)
+          )
+        case 'ChainExpression':
+          return isSafeExpression(expr.expression, scopes, bindings, depth + 1)
+        case 'Identifier': {
+          if (expr.name === 'undefined') return true
+          if (bindings?.has(expr.name)) return bindings.get(expr.name) === true
+          const found = lookupIdentifier(expr.name, scopes)
+          if (!found.found || !found.value) return false
+          return isSafeExpression(found.value, scopes, bindings, depth + 1)
+        }
+        case 'CallExpression':
+          return isSafeCall(expr, scopes, bindings, depth + 1)
+        default:
+          return false
+      }
+    }
+    function isSafeSqlTemplate(node) {
+      const scopes = buildScopes(node)
+      return (node.expressions ?? []).every((e) =>
+        isSafeExpression(e, scopes, new Map(), 0)
+      )
+    }
     return {
       TemplateLiteral(node) {
         if (node.expressions.length === 0) return
         const head = node.quasis?.[0]?.value?.raw ?? ''
-        if (SQL_START.test(head)) {
+        if (SQL_START.test(head) && !isSafeSqlTemplate(node)) {
           context.report({ node, messageId: 'sqlConcat' })
         }
       },

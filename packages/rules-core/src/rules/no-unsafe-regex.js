@@ -18,13 +18,15 @@ export default {
       badExamples: ['/(a+)+$/', 'new RegExp("(\\\\d+)*\\\\d")'],
       goodExamples: ['/^[a-z]+\\d{4}$/', 'new RegExp("^\\\\d{4}-\\\\d{2}$")'],
       falsePositives: [
-        '特征法对已被锚定/原子组约束的写法仍会告警，按需行内 ignore'
+        '特征法对已被锚定/原子组约束的写法仍会告警，按需行内 ignore',
+        '字符类内的 * / + 是字面量而非量词：[^*]+ / [a-z+]+ 不触发（anzai markdown 误报反哺）'
       ]
     }
   },
   create(context) {
-    // 特征：量词修饰的分组/字符组后紧跟量词，如 (a+)+、(\d+)*、[ab]+*
-    const NESTED = /\((?:[^()\\]|\\.)*[+*]\)\s*[+*{]|\[[^\]\\]*[+*]\]\s*[+*{]/
+    // 特征：量词修饰的分组后紧跟量词，如 (a+)+、(\d+)*；或字符类外再接第二个量词 [ab]+*
+    // ⚠️ 字符类内部的 +/* 是字面量，不能当作嵌套量词（[^*]+ 曾被误报）
+    const NESTED = /\((?:[^()\\]|\\.)*[+*]\)\s*[+*{]|\[[^\]\\]*\][+*]\s*[+*{]/
 
     function checkPattern(node, pattern) {
       if (typeof pattern === 'string' && NESTED.test(pattern)) {

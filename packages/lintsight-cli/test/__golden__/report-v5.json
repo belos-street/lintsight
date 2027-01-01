@@ -1,11 +1,11 @@
 {
   "contractVersion": "5",
-  "files": 144,
+  "files": 148,
   "summary": {
-    "error": 73,
+    "error": 72,
     "warning": 38,
     "info": 0,
-    "newError": 73,
+    "newError": 72,
     "newWarning": 38,
     "baselineSuppressed": 0
   },
@@ -1862,23 +1862,6 @@
       "fingerprintV2": "bfc20aec142b780b5108026fa12fbaf8ccd66c79d653a740cb622d5dc5dfc4b1",
       "fingerprintVersion": "2",
       "owner": "lintsight-js"
-    },
-    {
-      "contractVersion": "5",
-      "ruleId": "eslint/no-unused-vars",
-      "severity": "error",
-      "message": "Function 'load' is declared but never used.",
-      "file": "fixtures/vue/no-empty-catch.vue",
-      "span": {
-        "offset": 77,
-        "length": 4,
-        "line": 10,
-        "column": 16
-      },
-      "fingerprint": "e931a192c8ae687b35aa7c00de363e27453fbba4e5d9c574f804ac90104f2307",
-      "fingerprintV2": "b4af81ed50a5a84a43fd5db812f6e75c5cb2d2375241b4178ade8f5ff54f6201",
-      "fingerprintVersion": "2",
-      "owner": "oxlint-native"
     },
     {
       "contractVersion": "5",

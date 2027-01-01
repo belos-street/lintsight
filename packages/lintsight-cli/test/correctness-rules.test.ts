@@ -180,7 +180,17 @@ describe('P0 正确性规则契约', () => {
         expect: [{ line: 3, column: 10 }]
       },
       { file: 'fixtures/ts/no-empty-promise-catch.good-1.ts', expect: [] },
-      { file: 'fixtures/ts/no-empty-promise-catch.good-2.ts', expect: [] }
+      { file: 'fixtures/ts/no-empty-promise-catch.good-2.ts', expect: [] },
+      { file: 'fixtures/ts/no-empty-promise-catch.good-3.ts', expect: [] },
+      {
+        file: 'fixtures/options/no-empty-promise-catch.allowcomments.good-1.ts',
+        expect: []
+      },
+      {
+        file: 'fixtures/options/no-empty-promise-catch.allowcomments.bad-1.ts',
+        expect: [{ line: 5, column: 10 }],
+        options: { allowComments: false }
+      }
     ]
     const { tester, results } = await runCases(
       'lintsight/no-empty-promise-catch',

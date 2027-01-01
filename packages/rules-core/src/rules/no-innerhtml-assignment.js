@@ -21,15 +21,70 @@ export default {
         'el.textContent = userInput'
       ],
       falsePositives: [
-        '右值已过 DOMPurify 等净化器的场景（taint 版可识别 sanitizer）'
+        '右值已过 DOMPurify 等净化器的场景（taint 版可识别 sanitizer）',
+        '净化器启发式：调用名含 sanitize/escape/purify/renderMarkdown 等视为已净化（anzai renderMarkdown/escapeHtml 误报反哺）；无法证明自定义净化器安全时按需 ignore',
+        '静态拼接：模板插值仅含全大写常量标识符（STYLE/AVATAR/ICON_X 等导入静态常量）或净化器调用时不报（anzai widget 误报反哺）'
       ]
     }
   },
   create(context) {
-    function isStaticHtml(node) {
-      if (node?.type === 'Literal' && typeof node.value === 'string')
-        return true
-      if (node?.type === 'TemplateLiteral') return node.expressions.length === 0
+    // 净化/转义函数名启发式（单文件无跨模块数据流；M2 taint 负责数据流级判定）
+    const SAFE_CALL =
+      /(?:^|[_$])(?:sanitize|sanitizeHtml|escape|escapeHtml|purify|renderMarkdown|renderSafe|safeHtml|toSafeHtml)$/i
+    // 全大写常量标识符约定（STYLE / AVATAR / ICON_X 等静态导入常量）
+    const STATIC_CONST_NAME = /^[A-Z][A-Z0-9_]*$/
+
+    function safeCallName(node) {
+      const callee = node?.callee
+      if (!callee) return null
+      if (callee.type === 'Identifier') return callee.name
+      if (
+        callee.type === 'MemberExpression' &&
+        callee.property?.type === 'Identifier'
+      )
+        return callee.property.name
+      return null
+    }
+    function isSafeHtml(node) {
+      if (!node) return false
+      if (node.type === 'Literal' && typeof node.value === 'string') return true
+      if (node.type === 'TemplateLiteral') {
+        return (node.expressions ?? []).every(isSafeTemplateExpr)
+      }
+      if (node.type === 'Identifier') return STATIC_CONST_NAME.test(node.name)
+      if (node.type === 'CallExpression') {
+        const name = safeCallName(node)
+        return typeof name === 'string' && SAFE_CALL.test(name)
+      }
+      if (node.type === 'ConditionalExpression') {
+        return isSafeHtml(node.consequent) && isSafeHtml(node.alternate)
+      }
+      if (node.type === 'BinaryExpression' && node.operator === '+') {
+        return isSafeHtml(node.left) && isSafeHtml(node.right)
+      }
+      if (node.type === 'ChainExpression') return isSafeHtml(node.expression)
+      return false
+    }
+    function isSafeTemplateExpr(node) {
+      if (!node) return false
+      if (node.type === 'Literal') {
+        return typeof node.value === 'string' || typeof node.value === 'number'
+      }
+      if (node.type === 'Identifier') return STATIC_CONST_NAME.test(node.name)
+      if (node.type === 'CallExpression') {
+        const name = safeCallName(node)
+        return typeof name === 'string' && SAFE_CALL.test(name)
+      }
+      if (node.type === 'TemplateLiteral') return isSafeHtml(node)
+      if (node.type === 'ConditionalExpression') {
+        return (
+          isSafeTemplateExpr(node.consequent) &&
+          isSafeTemplateExpr(node.alternate)
+        )
+      }
+      if (node.type === 'BinaryExpression' && node.operator === '+') {
+        return isSafeTemplateExpr(node.left) && isSafeTemplateExpr(node.right)
+      }
       return false
     }
     const SINKS = new Set(['innerHTML', 'outerHTML'])
@@ -42,7 +97,7 @@ export default {
           target.property?.type === 'Identifier' &&
           SINKS.has(target.property.name)
         ) {
-          if (!isStaticHtml(node.right)) {
+          if (!isSafeHtml(node.right)) {
             context.report({
               node,
               messageId: 'htmlSink',
@@ -62,7 +117,7 @@ export default {
             callee.property.name === 'writeln')
         ) {
           const arg0 = node.arguments?.[0]
-          if (arg0 && !isStaticHtml(arg0)) {
+          if (arg0 && !isSafeHtml(arg0)) {
             context.report({
               node,
               messageId: 'htmlSink',

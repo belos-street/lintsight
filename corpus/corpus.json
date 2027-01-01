@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "lintsight 回归语料库 v0（T1.18）：真实开源库锁定版本，供基线 diff 与双报率门禁。语料本体不入库（corpus/repos/ 已 gitignore），由 scripts/corpus-sync.ts 克隆。",
+  "description": "lintsight 回归语料库 v0（T1.18）：真实开源库锁定版本，供基线 diff 与双报率门禁。语料本体不入库（corpus/repos/ 已 gitignore），由 scripts/corpus-sync.ts 克隆。Review 后扩容 jotai/pinia/vant/nest 覆盖 React TSX、Vue SFC、TS 装饰器场景。",
   "repos": [
     {
       "name": "zod",
@@ -37,6 +37,30 @@
       "repo": "https://github.com/TryGhost/Ghost.git",
       "tag": "v5.130.6",
       "note": "企业级生产 CMS（Node，10 年历史）：大规模真实业务代码，误报率口径样本（M2.6 扩容）"
+    },
+    {
+      "name": "jotai",
+      "repo": "https://github.com/pmndrs/jotai.git",
+      "tag": "v3.1.2",
+      "note": "React 状态库（TSX/React hooks）：覆盖 React/TSX 场景（Review 后扩容）"
+    },
+    {
+      "name": "pinia",
+      "repo": "https://github.com/vuejs/pinia.git",
+      "tag": "v4.1.1",
+      "note": "Vue 生态状态库（Vue SFC + TS）：覆盖 Vue 模板/组合式 API（Review 后扩容）"
+    },
+    {
+      "name": "vant",
+      "repo": "https://github.com/youzan/vant.git",
+      "tag": "v4.10.2",
+      "note": "Vue 移动端组件库（Vue SFC 密集）：Vue 模板引用/组件库大批量覆盖（Review 后扩容）"
+    },
+    {
+      "name": "nest",
+      "repo": "https://github.com/nestjs/nest.git",
+      "tag": "v12.8.0",
+      "note": "Node TS 企业框架（装饰器/DI/模块化）：覆盖 TS 装饰器与现代后端语法（Review 后扩容）"
     }
   ]
 }

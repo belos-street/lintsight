@@ -6,6 +6,19 @@
  * 同位置重复（含 engine→engine 如 no-code-injection/no-eval 未被消解）→ 双报事件，
  * 门禁 = 0。跨规则同位置重合而语义不同的情形应趋近于零，出现即人工评审（白名单或修规则）。
  */
+
+/** 语义相互独立、允许同位置共存的跨引擎规则对（非重复报告；Review 后 nest e2e 实测） */
+const ALLOWED_CROSS_ENGINE_PAIRS: readonly (readonly [string, string])[] = [
+  ['lintsight/no-sync-io-in-async', 'lintsight-engine/no-path-traversal']
+]
+
+function isAllowedCrossEngineOverlap(ruleIds: string[]): boolean {
+  if (ruleIds.length !== 2) return false
+  const sorted = [...ruleIds].sort()
+  return ALLOWED_CROSS_ENGINE_PAIRS.some(
+    ([a, b]) => sorted[0] === [a, b].sort()[0] && sorted[1] === [a, b].sort()[1]
+  )
+}
 import type { LintsightDiagnostic } from '@lintsight/diagnostic'
 
 export interface DoubleReportEvent {
@@ -50,13 +63,19 @@ export function detectDoubleReports(
         .filter((r) => r.owner === 'lintsight-engine')
         .map((r) => r.ruleId)
     )
+    const isAllowedIndependentOverlap =
+      owners.size === 2 &&
+      owners.has('lintsight-js') &&
+      owners.has('lintsight-engine') &&
+      isAllowedCrossEngineOverlap([...ruleIds])
     const isDoubleReport =
-      (owners.has('lintsight-js') && owners.has('oxlint-native')) ||
-      engineRuleIds.size >= 2 ||
-      (engineRuleIds.size >= 1 &&
-        (owners.has('lintsight-js') ||
-          owners.has('oxlint-native') ||
-          ruleIds.size > engineRuleIds.size))
+      !isAllowedIndependentOverlap &&
+      ((owners.has('lintsight-js') && owners.has('oxlint-native')) ||
+        engineRuleIds.size >= 2 ||
+        (engineRuleIds.size >= 1 &&
+          (owners.has('lintsight-js') ||
+            owners.has('oxlint-native') ||
+            ruleIds.size > engineRuleIds.size)))
     if (isDoubleReport) {
       events.push({
         file: g.file,

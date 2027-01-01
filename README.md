@@ -10,8 +10,10 @@
 
 - **双引擎，一份报告**：oxlint 内置规则面（865+）+ 自有规则 38 条（JS 轨道 27 + 引擎轨道 11），合并层按指纹去重、按 `supersedes` 消解同位置双报。
 - **污点分析带证据链**：引擎 taint 规则输出 `source → propagation → [sanitizer] → sink` 的 pathEvents 证据链，供消费方（平台/人工）研判与复核。
-- **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；6 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost）+ React/JSX 样本 2 文件（当前语料基线 5578 文件 / 3222 诊断）作为语料库基线，诊断面漂移即评审信号；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
+- **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；10 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost / jotai / pinia / vant / nest）+ React/JSX 样本 2 文件（当前语料基线 9132 文件 / 4493 诊断）作为语料库基线，诊断面漂移即评审信号；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
 - **fail-open**：引擎二进制缺失或崩溃 → 自动降级纯 M1 扫描，绝不阻塞业务流水线。
+- **配置发现**：优先 `lintsight.config.json`；缺失时回退到项目根 `.oxlintrc.json` / `oxlint.json`（自有规则不启用；需要完整规则面请迁移动配置或添加 `lintsight.config.json`）。
+- **Vue 模板降噪**：`.vue` 虚拟块仍只分析 script，但会识别 `<template>` 中引用的标识符/短横线组件标签，不再误报模板使用的导入/变量为 `no-unused-vars`，并豁免脚本仅含注释的 `no-empty-file`。
 - **确定性输出**：诊断按 (file, offset, ruleId) 排序；契约 v5（O1c）提供双指纹：`fingerprint`（v1 兼容：span+message）与 **`fingerprintV2`**（上下文稳定：ruleId + file + 行文本归一化 hash + occurrence，对插行/无关编辑/message 变化稳定；SARIF 输出 `lintsightFingerprintV1`/`V2` 双键）；跨文件 taint `pathEvents[]` 事件带可选 `file`（省略=诊断同文件）。
 - **SARIF 2.1.0 合规**：输出通过官方 SARIF JSON Schema（draft-04）离线测试门禁；路径/`helpUri` 百分号编码；规则目录含 `shortDescription`/`fullDescription`/`defaultConfiguration`/`helpUri`/CWE `properties.tags`。
 - **本地 baseline 过滤（O2）**：`--update-baseline <file>` 建立 v2 指纹基线（exit 0 + 提示），`--baseline <file>` 只报新增/变更问题（旧问题不阻断 exit code）；`--include-suppressed` 输出全部并标注 `baselineStatus`（SARIF 映射 `suppressions`）；baseline 不进缓存，换基线即时生效。

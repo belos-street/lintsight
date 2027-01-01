@@ -6,6 +6,8 @@ import { describe, expect, test } from 'bun:test'
 import {
   buildVirtualContent,
   ensureGitignore,
+  extractSfcTemplate,
+  isIdentifierUsedInTemplate,
   isInPlaceVirtualPath,
   selectScriptBlock,
   virtualizeVue,
@@ -98,6 +100,26 @@ const b = 2
     const none = selectScriptBlock('<template><div/></template>')
     expect(none.block).toBeNull()
     expect(none.warnings).toHaveLength(0)
+  })
+
+  test('extractSfcTemplate / isIdentifierUsedInTemplate：模板引用与短横线组件名识别', () => {
+    const src = `<script setup lang="ts">
+const theme = 'light'
+const unused = 'x'
+</script>
+<template>
+  <a-config-provider :theme="theme">
+    <template #default><ATheme /></template>
+  </a-config-provider>
+</template>
+<style>.x { color: red }</style>`
+    expect(extractSfcTemplate(src)).toContain('a-config-provider')
+    expect(extractSfcTemplate(src)).not.toContain('const theme')
+    expect(extractSfcTemplate(src)).not.toContain('color: red')
+    expect(isIdentifierUsedInTemplate(src, 'theme')).toBe(true)
+    expect(isIdentifierUsedInTemplate(src, 'AConfigProvider')).toBe(true)
+    expect(isIdentifierUsedInTemplate(src, 'ATheme')).toBe(true)
+    expect(isIdentifierUsedInTemplate(src, 'unused')).toBe(false)
   })
 
   test('isInPlaceVirtualPath：就地临时文件名匹配（pid+序号后缀）', () => {
