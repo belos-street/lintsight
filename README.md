@@ -291,7 +291,7 @@ lintsight:
 ### 二进制分发
 
 - 构建：`bun run build:binary` → `dist/lintsight`（`bun build --compile` 单文件，约 59MB；dist/ 不入库）；或 `bun run release:artifacts` 生成并校验 `dist/release/` 下的发布产物（详见 `docs/release-runbook.md`）。
-- Release 附件命名约定：`lintsight-<os>-<arch>`（CLI）/ `lintsight-engine-<os>-<arch>`（Rust 引擎）；Windows 追加 `.exe`；构建/校验/下载验收流程见 runbook，自动化见 `.github/workflows/release.yml` 与三平台 `.github/workflows/ci.yml`。
+- Release 附件命名约定：`lintsight-<os>-<arch>`（CLI）/ `lintsight-engine-<os>-<arch>`（Rust 引擎）；Windows 追加 `.exe`；tag `v*` 推送时 `.github/workflows/release.yml` 自动三平台构建并发布 GitHub Release（含 `SHA256SUMS` 与 `docs/release-notes-v<version>.md`）；构建/校验/下载验收流程见 runbook，三平台测试见 `.github/workflows/ci.yml`。
 - oxlint 解析链：`OXLINT_BIN` → `cwd/node_modules/.bin/oxlint(.exe/.cmd on Windows)` → 开发态路径；业务项目用 `bun add -d oxlint@1.83.0` 伴生供给最稳。
 - `OXLINT_ENGINE_BIN` 指定深度引擎二进制；解析链含 Windows `.exe/.cmd` 候选；缺失时 fail-open 降级为纯 M1 扫描（引擎诊断面为空，不阻塞）。
 - 引擎支持 `lintsight-engine --version`（发布校验用）。

@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    name: release (${{ matrix.os }})
+    name: build (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -24,8 +24,57 @@ jobs:
           bun-version: '1.4.2'
       - uses: dtolnay/rust-toolchain@stable
       - run: bun install --frozen-lockfile
-      - run: bun run release:artifacts
+      - name: Build and verify release artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            bun run release:artifacts -- --expect-version "${GITHUB_REF_NAME}"
+          else
+            bun run release:artifacts
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: lintsight-${{ runner.os }}-${{ runner.arch }}
           path: dist/release/*
+
+  release:
+    name: publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist/release
+          pattern: lintsight-*
+          merge-multiple: true
+      - name: Generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd dist/release
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          NOTES="docs/release-notes-${TAG}.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/release/* --clobber
+            if [ -f "$NOTES" ]; then
+              gh release edit "$TAG" --notes-file "$NOTES"
+            fi
+          elif [ -f "$NOTES" ]; then
+            gh release create "$TAG" dist/release/* \
+              --title "lintsight ${TAG}" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" dist/release/* \
+              --title "lintsight ${TAG}" --generate-notes
+          fi

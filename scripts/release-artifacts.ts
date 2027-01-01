@@ -4,7 +4,7 @@
  * - 重命名/复制到 dist/release/lintsight-<os>-<arch>[.exe] 与 lintsight-engine-<os>-<arch>[.exe]；
  * - 逐一执行 --version 验证可运行（非零退出/无版本输出即失败）。
  *
- * 用法：bun run scripts/release-artifacts.ts [--no-build] [--out <dir>]
+ * 用法：bun run scripts/release-artifacts.ts [--no-build] [--out <dir>] [--expect-version <v1.0.0|1.0.0>]
  */
 import { chmod, copyFile, mkdir } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -29,6 +29,15 @@ export function releaseAssetName(
   return `${base}-${releasePlatformName(platform)}-${arch}${ext}`
 }
 
+/** tag（v1.0.0）或裸版本（1.0.0）→ 期望版本号；非法抛错 */
+export function normalizeReleaseVersion(raw: string): string {
+  const version = raw.startsWith('v') ? raw.slice(1) : raw
+  if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
+    throw new Error(`invalid release version/tag: '${raw}'`)
+  }
+  return version
+}
+
 async function runCommand(cmd: string[]): Promise<void> {
   const proc = Bun.spawn(cmd, { cwd: ROOT, stdout: 'inherit', stderr: 'inherit' })
   const code = await proc.exited
@@ -51,6 +60,11 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     ROOT,
     outIndex >= 0 && argv[outIndex + 1] ? argv[outIndex + 1] : 'dist/release'
   )
+  const expectIndex = argv.indexOf('--expect-version')
+  const expectVersion =
+    expectIndex >= 0
+      ? normalizeReleaseVersion(argv[expectIndex + 1] ?? '')
+      : null
   if (!noBuild) {
     await runCommand([
       'cargo',
@@ -111,12 +125,27 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
       proc.exited
     ])
     const prefix = item.kind === 'cli' ? 'lintsight v' : 'lintsight-engine '
-    if (code !== 0 || !stdout.trim().startsWith(prefix)) {
+    const stdoutTrim = stdout.trim()
+    const actualVersion = stdoutTrim.startsWith(prefix)
+      ? stdoutTrim.slice(prefix.length)
+      : ''
+    const versionMismatch =
+      expectVersion !== null && actualVersion !== expectVersion
+    if (
+      code !== 0 ||
+      !stdoutTrim.startsWith(prefix) ||
+      actualVersion.length === 0 ||
+      versionMismatch
+    ) {
       throw new Error(
-        `artifact verify failed: ${item.dest} (exit=${code}, stdout=${stdout.trim()}, stderr=${stderr.trim()})`
+        `artifact verify failed: ${item.dest} (exit=${code}, stdout=${stdoutTrim}, stderr=${stderr.trim()}${
+          expectVersion ? `, expected=${expectVersion}` : ''
+        })`
       )
     }
-    console.log(`release artifact: ${path.relative(ROOT, item.dest)} — ${stdout.trim()}`)
+    console.log(
+      `release artifact: ${path.relative(ROOT, item.dest)} — ${stdoutTrim}`
+    )
   }
 }
 

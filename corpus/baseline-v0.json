@@ -1,5 +1,5 @@
 {
-  "engine": "lintsight@0.0.1",
+  "engine": "lintsight@1.0.0",
   "corpus": [
     {
       "name": "zod",
