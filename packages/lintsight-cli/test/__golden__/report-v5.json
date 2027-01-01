@@ -1,12 +1,12 @@
 {
   "contractVersion": "5",
-  "files": 174,
+  "files": 182,
   "summary": {
     "error": 87,
-    "warning": 43,
+    "warning": 49,
     "info": 0,
     "newError": 87,
-    "newWarning": 43,
+    "newWarning": 49,
     "baselineSuppressed": 0
   },
   "diagnostics": [
@@ -1069,6 +1069,23 @@
       "ruleId": "lintsight/no-non-literal-fs-filename",
       "severity": "warning",
       "message": "fs path argument is non-literal: validate/normalize against a base directory to prevent path traversal. (no-non-literal-fs-filename)",
+      "file": "fixtures/ts/no-non-literal-fs-filename.bad-10.ts",
+      "span": {
+        "offset": 214,
+        "length": 33,
+        "line": 6,
+        "column": 10
+      },
+      "fingerprint": "d84573763b734d270d996d0235e2aa659c497f7e97f190f7f3a95148e11f627b",
+      "fingerprintV2": "5b1c69cbbcb888fe29d8dce61721ec395b4d86c2367d6e967e4b031fe5c11ad4",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-non-literal-fs-filename",
+      "severity": "warning",
+      "message": "fs path argument is non-literal: validate/normalize against a base directory to prevent path traversal. (no-non-literal-fs-filename)",
       "file": "fixtures/ts/no-non-literal-fs-filename.bad-2.ts",
       "span": {
         "offset": 131,
@@ -1180,6 +1197,40 @@
       },
       "fingerprint": "a5f25ea7ef5b69f2bee5960ae6e2a3f2ce0f207f99bd3d05cd1ec49448012313",
       "fingerprintV2": "15aa130ad43ca3952128f5f1156e06419765abe2794f86a71bea77ef0ca6c165",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-non-literal-fs-filename",
+      "severity": "warning",
+      "message": "fs path argument is non-literal: validate/normalize against a base directory to prevent path traversal. (no-non-literal-fs-filename)",
+      "file": "fixtures/ts/no-non-literal-fs-filename.bad-8.ts",
+      "span": {
+        "offset": 189,
+        "length": 58,
+        "line": 6,
+        "column": 10
+      },
+      "fingerprint": "87f4a912f6741e02f72431138781302bfd5c16451fc7d833ef7fd484ec25b2a9",
+      "fingerprintV2": "4800afbe4cd1d665a36637a61b41777a214dde70fbc236678141a30578e04dba",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-non-literal-fs-filename",
+      "severity": "warning",
+      "message": "fs path argument is non-literal: validate/normalize against a base directory to prevent path traversal. (no-non-literal-fs-filename)",
+      "file": "fixtures/ts/no-non-literal-fs-filename.bad-9.ts",
+      "span": {
+        "offset": 181,
+        "length": 56,
+        "line": 6,
+        "column": 10
+      },
+      "fingerprint": "f016998e1f5e562239af4231820c347827a6a2bb1362d8912ddc641acb731d95",
+      "fingerprintV2": "61b046aea07d156042fdd0258d51698c8243dde69a2b9c90f11bf524ceadb361",
       "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
@@ -1996,6 +2047,57 @@
       },
       "fingerprint": "2efd26c5acf77477c737ed8bb34b52d55cb200e024200dc0c375c40d32026a17",
       "fingerprintV2": "3b6b4bba9d9e2c3a9c479cdd0018999b027a7b071f6cbf304719e111317e644b",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-unsafe-regex",
+      "severity": "warning",
+      "message": "Regex has a nested quantifier (ReDoS backtracking pattern); constrain the inner group or use a linear alternative. (no-unsafe-regex)",
+      "file": "fixtures/ts/no-unsafe-regex.bad-6.ts",
+      "span": {
+        "offset": 157,
+        "length": 17,
+        "line": 4,
+        "column": 10
+      },
+      "fingerprint": "523847a474150fb623186314136ff57ee90b60cdeb81ffe9fce98582d97f8d0e",
+      "fingerprintV2": "c472d3963c2634098cdbd451d7e86db43bff5f1791b05370b264ba72f9368e11",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-unsafe-regex",
+      "severity": "warning",
+      "message": "Regex has a nested quantifier (ReDoS backtracking pattern); constrain the inner group or use a linear alternative. (no-unsafe-regex)",
+      "file": "fixtures/ts/no-unsafe-regex.bad-7.ts",
+      "span": {
+        "offset": 94,
+        "length": 8,
+        "line": 2,
+        "column": 28
+      },
+      "fingerprint": "d34b2682c2670a0f04d8d6eec89c26c3052d53a4b3ab7bef5f0db1353a63481b",
+      "fingerprintV2": "dd2bb7541b647ffbca06869bb702e6843ea905ecfced61dbe27ed4fc2993017e",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-unsafe-regex",
+      "severity": "warning",
+      "message": "Regex has a nested quantifier (ReDoS backtracking pattern); constrain the inner group or use a linear alternative. (no-unsafe-regex)",
+      "file": "fixtures/ts/no-unsafe-regex.bad-8.ts",
+      "span": {
+        "offset": 142,
+        "length": 54,
+        "line": 3,
+        "column": 10
+      },
+      "fingerprint": "3368853d94c9b3513d2fc933f9df6f350dae38585a5cf8cde53278e739167e68",
+      "fingerprintV2": "c43d02aa9098b74fdca4edae8eb319b0f634dc05d4b05c5b5aa452d0f7da7190",
       "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },

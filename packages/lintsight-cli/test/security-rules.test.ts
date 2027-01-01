@@ -101,6 +101,18 @@ describe('P0 安全规则契约', () => {
         file: 'fixtures/ts/no-unsafe-regex.bad-5.ts',
         expect: [{ line: 3, column: 10 }]
       },
+      {
+        file: 'fixtures/ts/no-unsafe-regex.bad-6.ts',
+        expect: [{ line: 4, column: 10 }]
+      },
+      {
+        file: 'fixtures/ts/no-unsafe-regex.bad-7.ts',
+        expect: [{ line: 2, column: 28 }]
+      },
+      {
+        file: 'fixtures/ts/no-unsafe-regex.bad-8.ts',
+        expect: [{ line: 3, column: 10 }]
+      },
       { file: 'fixtures/ts/no-unsafe-regex.good-1.ts', expect: [] },
       { file: 'fixtures/ts/no-unsafe-regex.good-2.ts', expect: [] },
       { file: 'fixtures/ts/no-unsafe-regex.good-3.ts', expect: [] },
@@ -226,6 +238,18 @@ describe('P0 安全规则契约', () => {
         file: 'fixtures/ts/no-non-literal-fs-filename.bad-7.ts',
         expect: [{ line: 5, column: 10 }]
       },
+      {
+        file: 'fixtures/ts/no-non-literal-fs-filename.bad-8.ts',
+        expect: [{ line: 6, column: 10 }]
+      },
+      {
+        file: 'fixtures/ts/no-non-literal-fs-filename.bad-9.ts',
+        expect: [{ line: 6, column: 10 }]
+      },
+      {
+        file: 'fixtures/ts/no-non-literal-fs-filename.bad-10.ts',
+        expect: [{ line: 6, column: 10 }]
+      },
       { file: 'fixtures/ts/no-non-literal-fs-filename.good-1.ts', expect: [] },
       { file: 'fixtures/ts/no-non-literal-fs-filename.good-2.ts', expect: [] },
       // T1.19 #1 反哺：未导出 helper 的路径参数（含闭包引用外层参数）→ 豁免
@@ -235,7 +259,9 @@ describe('P0 安全规则契约', () => {
       { file: 'fixtures/ts/no-non-literal-fs-filename.good-5.ts', expect: [] },
       { file: 'fixtures/ts/no-non-literal-fs-filename.good-6.ts', expect: [] },
       { file: 'fixtures/ts/no-non-literal-fs-filename.good-7.ts', expect: [] },
-      { file: 'fixtures/ts/no-non-literal-fs-filename.good-8.ts', expect: [] }
+      { file: 'fixtures/ts/no-non-literal-fs-filename.good-8.ts', expect: [] },
+      { file: 'fixtures/ts/no-non-literal-fs-filename.good-9.ts', expect: [] },
+      { file: 'fixtures/ts/no-non-literal-fs-filename.good-10.ts', expect: [] }
     ]
     const { tester, results } = await runCases(
       'lintsight/no-non-literal-fs-filename',

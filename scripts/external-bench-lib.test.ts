@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  classifyOssfPostHit,
   countBy,
   isScannableFile,
   mapLinesThroughDiff,
@@ -152,6 +153,23 @@ describe('external-bench-lib 纯函数', () => {
     expect(deleted.map[1]).toBe(1)
     expect(deleted.map[2]).toBe(0)
     expect(deleted.map[3]).toBe(2)
+  })
+
+
+  test('OSSF post 人工分流分类：syntax-ban / residual-risk / guard-unrecognized / unknown fallback', () => {
+    expect(classifyOssfPostHit('CVE-2017-1001004#0').classification).toBe(
+      'syntax-ban-expected'
+    )
+    expect(classifyOssfPostHit('CVE-2017-16029#0').classification).toBe(
+      'residual-risk'
+    )
+    expect(classifyOssfPostHit('CVE-2018-16485#0').classification).toBe(
+      'guard-unrecognized'
+    )
+    expect(classifyOssfPostHit('CVE-XXXX-0000#0')).toEqual({
+      classification: 'unclassified',
+      note: '未人工分流的新 postPatch 命中，需补充标注或规则修复'
+    })
   })
 
   test('external manifest：数据集与 commit 锁定完整', async () => {

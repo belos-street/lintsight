@@ -53,6 +53,7 @@ bun run external:bench -- --suite secbench --limit 0 --out dist/external-bench/s
   - `sinkNearHits` / `preSinkNearHits`：目标附近任意诊断（仅参考；含噪音，主判定不用）；
   - `sinkMissing`：SecBench sink 路径在 npm 发布包中不存在（元数据与发布布局不一致），状态 `sink-file-missing`，不进扫描分母；`sinkPathRemapped`：经后缀/basename 唯一匹配回退解析成功的例数；
   - `postMappedNearHits`：postPatch 经行级 diff 行号映射后，映射规则仍落在目标行 ±3 行内的例数（修复后误报代理）；`postNoiseNearHits` 为非映射规则近邻（单独统计）；`postSkippedUnchanged` 为修复 commit 未改动目标文件而跳过的无效探针；
+  - post 命中人工分流（`external-bench-lib.ts: OSSF_POST_CLASSIFICATIONS`，逐 case 写入 `post.classification/classificationNote`）：`postTrueFpHits` / `postGuardUnrecognizedHits` / `postResidualRiskHits` / `postSyntaxBanExpectedHits` / `postUnclassifiedHits`；`engine/no-eval` 等语法禁止规则单列 `syntax-ban-expected`，不与 sanitizer-aware 误报混算；`residual-risk` 不降噪；
   - 无扩展名但 shebang 指向 Node/Bun/Deno 的脚本纳入扫描（SecBench/OSSF 的 bin 脚本）；`coverage/` 等包内构建产物目录跳过。
   - 结果用于趋势和回归，不设为 PR 阻断门禁；阈值稳定后再考虑纳入外部定时门禁。
 - `bugjs` / `codeql-js` / `semgrep-rules` 当前是真实源码/夹具 smoke 扫描（诊断、解析错误、规则分布），还没做逐规则 ground-truth 标注映射。

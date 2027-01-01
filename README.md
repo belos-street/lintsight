@@ -10,7 +10,7 @@
 
 - **双引擎，一份报告**：oxlint 内置规则面（865+）+ 自有规则 38 条（JS 轨道 27 + 引擎轨道 11），合并层按指纹去重、按 `supersedes` 消解同位置双报。
 - **污点分析带证据链**：引擎 taint 规则输出 `source → propagation → [sanitizer] → sink` 的 pathEvents 证据链，供消费方（平台/人工）研判与复核。
-- **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；10 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost / jotai / pinia / vant / nest）+ React/JSX 样本 2 文件（当前语料基线 9132 文件 / 4191 诊断）作为语料库基线，诊断面漂移即评审信号；外部安全/规则测试集（SecBench.js / OpenSSF CVE / BugsJS / CodeQL / Semgrep）独立于 PR CI 按需运行；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
+- **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；10 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost / jotai / pinia / vant / nest）+ React/JSX 样本 2 文件（当前语料基线 9132 文件 / 4178 诊断）作为语料库基线，诊断面漂移即评审信号；外部安全/规则测试集（SecBench.js / OpenSSF CVE / BugsJS / CodeQL / Semgrep）独立于 PR CI 按需运行；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
 - **fail-open**：引擎二进制缺失或崩溃 → 自动降级纯 M1 扫描，绝不阻塞业务流水线。
 - **配置发现**：优先 `lintsight.config.json`；缺失时回退到项目根 `.oxlintrc.json` / `oxlint.json`（自有规则不启用；需要完整规则面请迁移动配置或添加 `lintsight.config.json`）。
 - **Vue 模板降噪**：`.vue` 虚拟块仍只分析 script，但会识别 `<template>` 中引用的标识符/短横线组件标签，不再误报模板使用的导入/变量为 `no-unused-vars`，并豁免脚本仅含注释的 `no-empty-file`。

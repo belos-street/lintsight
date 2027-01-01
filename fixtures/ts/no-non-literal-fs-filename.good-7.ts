@@ -1,8 +1,14 @@
-// @ts-nocheck valid-7：replace 规范化后的局部路径变量不触发（CVE-2017-16029 修复后误报反哺）
+// @ts-nocheck valid-7：path.basename 锚定文件名后与安全基目录拼接
 import fs from 'node:fs'
+import path from 'node:path'
 
-export function statPath(rawPath: string) {
-  const resourcePathname = rawPath.replace(/\/\.\./, '').replace(/\.\.\//, '')
-  const filePath = process.cwd() + resourcePathname
-  return fs.statSync(filePath)
+const BASE = '/srv/public'
+
+export function loadBase(userFile: string) {
+  const filePath = path.join(BASE, path.basename(userFile))
+  return fs.readFileSync(filePath, 'utf8')
+}
+
+export function loadDirect(userFile: string) {
+  return fs.readFileSync(path.join(BASE, path.basename(userFile)), 'utf8')
 }

@@ -17,6 +17,7 @@ import { registry } from '../packages/lintsight-diagnostic/src/registry'
 import { runPipeline } from '../packages/lintsight-cli/src/pipeline'
 import {
   BENCH_SCAN_EXTS,
+  classifyOssfPostHit,
   countBy,
   isScannableFile,
   mapLinesThroughDiff,
@@ -715,7 +716,12 @@ async function runOssf(limit: number): Promise<{
     postSkippedUnmapped: 0,
     postUnavailable: 0,
     postMappedNearHits: 0,
-    postNoiseNearHits: 0
+    postNoiseNearHits: 0,
+    postTrueFpHits: 0,
+    postGuardUnrecognizedHits: 0,
+    postResidualRiskHits: 0,
+    postSyntaxBanExpectedHits: 0,
+    postUnclassifiedHits: 0
   }
   const byGroup: Record<string, OssfBucket> = {}
   for (const c of selected) {
@@ -855,6 +861,19 @@ async function runOssf(limit: number): Promise<{
               mappedNearHit: mappedNear,
               noiseNearHit: noiseNear,
               diagnosticCount: postDiags.length
+            }
+            if (mappedNear) {
+              const cls = classifyOssfPostHit(c.cve)
+              postReport.classification = cls.classification
+              if (cls.note) postReport.classificationNote = cls.note
+              if (cls.classification === 'true-fp') totals.postTrueFpHits++
+              else if (cls.classification === 'guard-unrecognized')
+                totals.postGuardUnrecognizedHits++
+              else if (cls.classification === 'residual-risk')
+                totals.postResidualRiskHits++
+              else if (cls.classification === 'syntax-ban-expected')
+                totals.postSyntaxBanExpectedHits++
+              else totals.postUnclassifiedHits++
             }
           }
         } catch (e) {
@@ -1077,8 +1096,13 @@ function summarize(report: BaseReport & Record<string, unknown>): string {
       postSkippedUnchanged: number
       postMappedNearHits: number
       postNoiseNearHits: number
+      postTrueFpHits: number
+      postGuardUnrecognizedHits: number
+      postResidualRiskHits: number
+      postSyntaxBanExpectedHits: number
+      postUnclassifiedHits: number
     }
-    return `selected=${t.selected} preScanned=${t.preScanned} preMappedScanned=${t.preMappedScanned} preMappedNearHits=${t.preMappedNearHits} preNoiseOnly=${t.preNoiseOnlyHits} preUnmapped=${t.preUnmapped} preUnavailable=${t.preUnavailable} preUnsupported=${t.preUnsupported} postScanned=${t.postScanned} postSkippedUnchanged=${t.postSkippedUnchanged} postMappedNearHits=${t.postMappedNearHits} postNoiseNearHits=${t.postNoiseNearHits}`
+    return `selected=${t.selected} preScanned=${t.preScanned} preMappedScanned=${t.preMappedScanned} preMappedNearHits=${t.preMappedNearHits} preNoiseOnly=${t.preNoiseOnlyHits} preUnmapped=${t.preUnmapped} preUnavailable=${t.preUnavailable} preUnsupported=${t.preUnsupported} postScanned=${t.postScanned} postSkippedUnchanged=${t.postSkippedUnchanged} postMappedNearHits=${t.postMappedNearHits} postNoiseNearHits=${t.postNoiseNearHits} postClass[fp=${t.postTrueFpHits} guard=${t.postGuardUnrecognizedHits} residual=${t.postResidualRiskHits} syntax=${t.postSyntaxBanExpectedHits} unclassified=${t.postUnclassifiedHits}]`
   }
   if (report.suite === 'bugjs') {
     return `bugs=${report.selectedBugs}/${report.availableBugs} files=${report.filesInput} diagnostics=${report.diagnostics} parseErrors=${report.parseErrors}`

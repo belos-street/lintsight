@@ -395,3 +395,98 @@ export function countBy<T>(
     Object.entries(out).sort(([a], [b]) => a.localeCompare(b))
   )
 }
+
+export type OssfPostClassification =
+  | 'true-fp'
+  | 'guard-unrecognized'
+  | 'residual-risk'
+  | 'syntax-ban-expected'
+  | 'unclassified'
+
+export interface OssfPostClassificationResult {
+  classification: OssfPostClassification
+  note?: string
+}
+
+/**
+ * OSSF postPatch 命中人工分流标注（P0-3）：
+ * - syntax-ban-expected：no-eval 等语法禁止规则在动态代码仍存在时的预期命中，单列不与 sanitizer-aware 误报混算；
+ * - residual-risk：修复后仍保留可被利用形态，不应降噪；
+ * - guard-unrecognized：已有显式校验/消毒但 JS 语法启发式未识别（跨文件 helper / 数值/转义 sanitizer）；
+ * - true-fp：确认规则误报，应修规则；
+ * - unclassified：新命中需人工补标注。
+ */
+export const OSSF_POST_CLASSIFICATIONS: Record<
+  string,
+  { classification: OssfPostClassification; note: string }
+> = {
+  'CVE-2017-1001004#0': {
+    classification: 'syntax-ban-expected',
+    note: '运行时仍使用 new Function 构造器；no-eval 语法禁止口径'
+  },
+  'CVE-2017-16029#0': {
+    classification: 'residual-risk',
+    note: 'postPatch 仅单次 replace 去除 ../，未做基目录 containment'
+  },
+  'CVE-2017-16034#0': {
+    classification: 'guard-unrecognized',
+    note: 'pid 经 parseInt 数值化后拼接 exec（数值 sanitizer 未建模）'
+  },
+  'CVE-2017-16226#0': {
+    classification: 'syntax-ban-expected',
+    note: '表达式求值库仍用 Function 构造器；no-eval 语法禁止口径'
+  },
+  'CVE-2017-5954#0': {
+    classification: 'syntax-ban-expected',
+    note: '默认分支走 sanitize，但 new Function 语法仍在'
+  },
+  'CVE-2018-16479#0': {
+    classification: 'residual-risk',
+    note: '仅循环剥离 /../，无基目录 containment 校验'
+  },
+  'CVE-2018-16485#0': {
+    classification: 'guard-unrecognized',
+    note: 'utils.allowPath 跨文件 helper 在单文件扫描中不可见'
+  },
+  'CVE-2018-3713#0': {
+    classification: 'guard-unrecognized',
+    note: 'getFileNameFromUrl 跨文件 helper 在单文件扫描中不可见'
+  },
+  'CVE-2018-3733#0': {
+    classification: 'residual-risk',
+    note: 'cleanUrl 循环去除 .. 不是显式 containment，路径拼接触发'
+  },
+  'CVE-2018-7651#0': {
+    classification: 'residual-risk',
+    note: '修复后正则仍含嵌套量词 (\\?[...]*)*'
+  },
+  'CVE-2019-10061#0': {
+    classification: 'guard-unrecognized',
+    note: 'flag/opencv 为常量/env 拼接，静态值未跟踪'
+  },
+  'CVE-2019-10777#0': {
+    classification: 'guard-unrecognized',
+    note: 'FunctionName 经 regex 白名单校验，zip 参数来自内部列表'
+  },
+  'CVE-2019-5413#0': {
+    classification: 'syntax-ban-expected',
+    note: '模板格式化仍使用 new Function；no-eval 语法禁止口径'
+  },
+  'CVE-2020-4059#0': {
+    classification: 'guard-unrecognized',
+    note: 'escapeQuotes 转义引号后拼接 git 命令（转义 sanitizer 未识别）'
+  },
+  'CVE-2021-23344#0': {
+    classification: 'syntax-ban-expected',
+    note: '新增 /eval/ 检查仍保留 new Function 动态构造'
+  }
+}
+
+export function classifyOssfPostHit(cve: string): OssfPostClassificationResult {
+  const entry = OSSF_POST_CLASSIFICATIONS[cve]
+  if (entry) return { classification: entry.classification, note: entry.note }
+  return {
+    classification: 'unclassified',
+    note: '未人工分流的新 postPatch 命中，需补充标注或规则修复'
+  }
+}
