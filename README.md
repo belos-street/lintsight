@@ -10,7 +10,7 @@
 
 - **双引擎，一份报告**：oxlint 内置规则面（865+）+ 自有规则 38 条（JS 轨道 27 + 引擎轨道 11），合并层按指纹去重、按 `supersedes` 消解同位置双报。
 - **污点分析带证据链**：引擎 taint 规则输出 `source → propagation → [sanitizer] → sink` 的 pathEvents 证据链，供消费方（平台/人工）研判与复核。
-- **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；10 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost / jotai / pinia / vant / nest）+ React/JSX 样本 2 文件（当前语料基线 9132 文件 / 4493 诊断）作为语料库基线，诊断面漂移即评审信号；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
+- **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；10 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost / jotai / pinia / vant / nest）+ React/JSX 样本 2 文件（当前语料基线 9132 文件 / 4493 诊断）作为语料库基线，诊断面漂移即评审信号；外部安全/规则测试集（SecBench.js / OpenSSF CVE / BugsJS / CodeQL / Semgrep）独立于 PR CI 按需运行；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
 - **fail-open**：引擎二进制缺失或崩溃 → 自动降级纯 M1 扫描，绝不阻塞业务流水线。
 - **配置发现**：优先 `lintsight.config.json`；缺失时回退到项目根 `.oxlintrc.json` / `oxlint.json`（自有规则不启用；需要完整规则面请迁移动配置或添加 `lintsight.config.json`）。
 - **Vue 模板降噪**：`.vue` 虚拟块仍只分析 script，但会识别 `<template>` 中引用的标识符/短横线组件标签，不再误报模板使用的导入/变量为 `no-unused-vars`，并豁免脚本仅含注释的 `no-empty-file`。
@@ -301,10 +301,12 @@ lintsight:
 ## 语料库与质量门禁
 
 ```bash
-bun run corpus:sync     # 同步 6 个锁定 tag 的真实仓库（zod/dayjs/express/juice-shop/nodegoat/ghost）
+bun run corpus:sync     # 同步 10 个锁定 tag 的真实仓库（zod/dayjs/express/juice-shop/nodegoat/ghost/jotai/pinia/vant/nest）
 bun run corpus:check    # 冷扫 + 双报率 0 门禁 + 指纹级基线 diff（漂移 = 评审信号）
 bun run corpus:recall   # juice-shop 官方 111 挑战逐挑战召回对照
-bun run bench           # hyperfine 万行基准：<10s 硬门禁 + 引擎/端到端回退 >15% 拦截
+bun run external:sync   # 拉取外部安全/规则测试集（定时/手动 CI 隔离；见 benchmarks/README.md）
+bun run external:bench -- --suite secbench,ossf-cve --limit 20  # 外部测试集指标报告
+bun run bench           # hyperfine 万行基准：<10s 硬门禁 + 引擎/端到端 max(20%, 8ms) 回退门禁
 ```
 
 - 基线漂移必须逐条评审后显式重建（`corpus:check -- --save`），与 version-policy 同款纪律。
@@ -364,6 +366,7 @@ bun run robustness:smoke  # O5 固定种子全链路健壮性 smoke
 | [docs/design/p0-rules-proposal-v0.1.md](docs/design/p0-rules-proposal-v0.1.md)   | P0 规则清单提案（CWE/OWASP 映射）                                           |
 | [docs/spikes/](docs/spikes/)                                                     | 可行性验证与实测报告（竖切 / oxc crate / tsgolint / taint PoC / juice-shop 召回） |
 | [docs/review-remediation-v0.1.md](docs/review-remediation-v0.1.md)               | 多维度 Review 修复与优化清单（R1\~R6 已落地 + 后续路线）                             |
+| [benchmarks/README.md](benchmarks/README.md)                                     | 外部安全/规则测试集（SecBench.js / OpenSSF CVE / BugsJS / CodeQL / Semgrep；与 PR CI 隔离） |
 | [docs/upgrade/README.md](docs/upgrade/README.md)                                 | 后续升级路线 O1\~O8 详细工作计划（分解/验收/依赖）                                    |
 | [docs/archive/todo.md](docs/archive/todo.md)                                     | 历史执行 Todo（M1\~M3，已归档）                                             |
 

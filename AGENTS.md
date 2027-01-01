@@ -78,8 +78,10 @@ bun run lint:rust           # Rust 门禁（cargo clippy --all-targets -- -D war
 bun run build:rules         # 规则源（packages/rules-core）聚合为自包含产物（bun test 已自动执行）
 bun run build:binary        # 先 cargo build --release 引擎 + bun build --compile 单文件（产物 59MB，dist/ 已 gitignore）
 bun run bench               # hyperfine 万行基准（--no-cache 冷扫；<10s 硬门禁 + 回退 >15% 拦截）
-bun run corpus:sync         # 语料库同步（6 个锁定 tag 浅克隆到 corpus/repos/）
+bun run corpus:sync         # 语料库同步（10 个锁定 tag 浅克隆到 corpus/repos/）
 bun run corpus:check        # 语料库基线：全量扫描 + 双报率 0 断言 + 指纹级基线 diff（-- --save 重建基线）
+bun run external:sync       # 按 manifest commit 拉取外部安全测试集（benchmarks/external/，不入库）
+bun run external:bench -- --suite secbench,ossf-cve --limit 20  # 外部测试集运行（定时/手动，PR CI 隔离）
 ```
 
 环境变量：`OXLINT_BIN` 显式指定 oxlint 可执行文件（平台 worker / CI 镜像场景）；`OXLINT_ENGINE_BIN` 显式指定深度引擎二进制（缺失/失败 fail-open 降级纯 M1）。
@@ -129,6 +131,7 @@ bun run corpus:check        # 语料库基线：全量扫描 + 双报率 0 断�
 | [docs/spikes/taint-models-v0.1.md](docs/spikes/taint-models-v0.1.md) | O1b taint 模型依据（字段敏感/局部函数/sanitizer/JSX DOM 模型与语料归因） |
 | [docs/spikes/type-aware-taint-v0.1.md](docs/spikes/type-aware-taint-v0.1.md) | O1b type-aware taint spike（结论：不自研，走 oxlint `--type-aware`） |
 | [docs/spikes/interproc-taint-v0.1.md](docs/spikes/interproc-taint-v0.1.md) | O1c 跨过程/跨文件 taint 实现证据（TP/FP/协议/语料/bench） |
+| [benchmarks/README.md](benchmarks/README.md) | 外部安全/规则测试集（SecBench.js / OpenSSF CVE / BugsJS / CodeQL / Semgrep；与 PR CI 隔离） |
 | [docs/upgrade/README.md](docs/upgrade/README.md) | 后续升级路线 O1~O8 详细工作计划（当前活跃规划） |
 | [docs/review-remediation-v0.1.md](docs/review-remediation-v0.1.md) | 多维度 Review 修复与优化清单（R1~R6 已落地 + 后续路线） |
 | [docs/archive/todo.md](docs/archive/todo.md) | 历史执行 Todo（M1~M3，已归档） |

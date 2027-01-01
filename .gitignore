@@ -49,3 +49,6 @@ pnpm-debug.log*
 Thumbs.db
 .idea/
 .vscode/
+
+# external benchmark datasets（按需拉取，不入库；见 benchmarks/README.md）
+benchmarks/external/

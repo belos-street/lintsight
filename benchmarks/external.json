@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "description": "lintsight 外部安全/规则测试集清单（Review 后新增，独立于 PR 回归语料；语料本体不入库，由 scripts/external-bench-sync.ts 按 commit 拉取到 benchmarks/external/）",
+  "datasets": [
+    {
+      "name": "secbench",
+      "repo": "https://github.com/cristianstaicu/SecBench.js.git",
+      "commit": "5d362353550a8baa42bba34edd26e5fb86d41b60",
+      "mode": "shallow",
+      "description": "SecBench.js：600 个真实 npm 服务端 JS 漏洞（原型污染/路径穿越/ReDoS/命令注入/代码注入），带 sink 位置/exploit/修复版本元数据",
+      "runner": "secbench"
+    },
+    {
+      "name": "ossf-cve",
+      "repo": "https://github.com/ossf-cve-benchmark/ossf-cve-benchmark.git",
+      "commit": "91c59fd54b2b768c0f310bb0027d2ac59cdf74d4",
+      "mode": "shallow",
+      "description": "OpenSSF CVE Benchmark：223 个真实 JS/TS CVE，带 prePatch/postPatch commit、weakness 文件/行号、CWE 元数据",
+      "runner": "ossf"
+    },
+    {
+      "name": "bugjs",
+      "repo": "https://github.com/nus-apr/bugjs-dataset.git",
+      "commit": "d1c60bbdfe2b8ad1edfc1999f94fe86bbee0fdb6",
+      "mode": "sparse",
+      "sparsePaths": [
+        "Bower",
+        "Eslint",
+        "Express",
+        "Hessian.js",
+        "Hexo",
+        "Karma",
+        "Mongoose",
+        "Node-redis",
+        "Pencilblue",
+        "Shields"
+      ],
+      "description": "BugsJS：10 个真实 Node 项目 453 个功能 bug 的 buggy/fixed 变更源码快照与元数据（不拉取 Projects/*.zip 指标包）",
+      "runner": "bugjs"
+    },
+    {
+      "name": "codeql-js",
+      "repo": "https://github.com/github/codeql.git",
+      "commit": "6ac21f7c2c54f5b6a5202c13180d6503446c1a01",
+      "mode": "sparse",
+      "sparsePaths": ["javascript/ql/test"],
+      "description": "GitHub CodeQL JavaScript/TypeScript 查询测试正反例（javascript/ql/test，含大量 taint/sanitizer/边界 fixture）",
+      "runner": "codeql"
+    },
+    {
+      "name": "semgrep-rules",
+      "repo": "https://github.com/semgrep/semgrep-rules.git",
+      "commit": "58d30412abfcfc47500ad2c6ffd5915741b18916",
+      "mode": "sparse",
+      "sparsePaths": ["javascript", "typescript"],
+      "description": "Semgrep JS/TS 规则及带 ruleid/ok 注释的正反例测试（javascript + typescript 目录）",
+      "runner": "semgrep"
+    }
+  ]
+}

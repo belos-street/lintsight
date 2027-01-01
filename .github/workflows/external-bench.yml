@@ -1,0 +1,56 @@
+name: External Security Benchmarks
+
+# 与 PR 常规 CI/语料基线隔离：只在定时（每周一 UTC 18:00）或手动触发时运行；
+# 数据集按需拉取到 benchmarks/external/（gitignore，不入库）。
+on:
+  schedule:
+    - cron: '0 18 * * 0'
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: '逗号分隔 suite（secbench,ossf-cve,bugjs,codeql-js,semgrep-rules）'
+        required: false
+        default: 'secbench,ossf-cve,bugjs,codeql-js,semgrep-rules'
+      limit:
+        description: '每个漏洞/缺陷套件的采样上限（0 = 全部；codeql/semgrep 固定扫全量夹具）'
+        required: false
+        default: '20'
+
+permissions:
+  contents: read
+
+jobs:
+  external-bench:
+    name: external bench (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    env:
+      BENCH_SUITES: ${{ github.event.inputs.suites || 'secbench,ossf-cve,bugjs,codeql-js,semgrep-rules' }}
+      BENCH_LIMIT: ${{ github.event.inputs.limit || '20' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.2'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bun install --frozen-lockfile
+      - name: Build depth engine
+        run: cargo build --release --manifest-path crates/lintsight-engine/Cargo.toml
+      - name: Sync external datasets (pinned commits)
+        run: bun run external:sync -- --suite "$BENCH_SUITES"
+      - name: Run external benchmarks
+        run: >
+          bun run external:bench --
+          --suite "$BENCH_SUITES"
+          --limit "$BENCH_LIMIT"
+          --out dist/external-bench/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: external-bench-report
+          path: dist/external-bench/report.json
+          if-no-files-found: ignore
