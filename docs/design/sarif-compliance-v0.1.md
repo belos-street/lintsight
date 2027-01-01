@@ -1,7 +1,7 @@
 # O3 设计：本地 SARIF 2.1.0 合规 v0.1
 
 > 日期：2026-12-30 · 状态：✅ 本地引擎部分实现完成（官方 schema 校验 + URI 编码 + 元数据补全）
-> 依据：[o3-sarif-compliance-upload.md](../upgrade/o3-sarif-compliance-upload.md) · 相关：[fingerprint-v2-v0.1.md](./fingerprint-v2-v0.1.md)（O4 SARIF 双指纹）
+> 依据：[o3-sarif-compliance-upload.md](../upgrade/v1.0/o3-sarif-compliance-upload.md) · 相关：[fingerprint-v2-v0.1.md](./fingerprint-v2-v0.1.md)（O4 SARIF 双指纹）
 > 范围：仅引擎输出质量；真实平台上传实测（§2.3）属消费方集成参考，不纳入引擎排期与出口条件。
 
 ## 1. 目标与边界
@@ -67,7 +67,7 @@
 
 ## 4. 未纳入本项（消费方参考 backlog）
 
-- GitHub Code Scanning / GitLab 真实上传实测（需要仓库凭证，按 `docs/upgrade/o3-sarif-compliance-upload.md` §2.3 runbook 由消费方执行）；
+- GitHub Code Scanning / GitLab 真实上传实测（需要仓库凭证，按 `docs/upgrade/v1.0/o3-sarif-compliance-upload.md` §2.3 runbook 由消费方执行）；
 - 实测中发现的问题若涉及引擎输出，再回归 `sarif.ts`/schema 测试。
 
 ## 5. 修订记录

@@ -1,7 +1,7 @@
 # lintsight · M1~M3 执行 Todo（归档）
 
-> **已归档（2026-12-29）**：M1/M2/M3 执行项已全部完成；后续工作请看 [docs/upgrade/README.md](../upgrade/README.md)（O1~O8 详细计划）与 [docs/review-remediation-v0.1.md](../review-remediation-v0.1.md)（Review 修复记录）。
-> 尚未完成的 2 项为外部依赖项（平台对接协议评审、真实平台 SARIF 上传实测），已分别转入 `docs/upgrade/` 的 O2/O3/O4 计划跟踪。
+> **已归档（2026-12-29）**：M1/M2/M3 执行项已全部完成；后续工作请看 [docs/upgrade/v1.0/README.md](../upgrade/v1.0/README.md)（O1~O8 详细计划）；当前活跃路线见 [docs/upgrade/v2.0/README.md](../upgrade/v2.0/README.md)与 [docs/review-remediation-v0.1.md](../review-remediation-v0.1.md)（Review 修复记录）。
+> 尚未完成的 2 项为外部依赖项（平台对接协议评审、真实平台 SARIF 上传实测），已分别转入 `docs/upgrade/v1.0/` 的 O2/O3/O4 历史计划跟踪。
 > 依据：[design-m1-v0.1.md](../design/design-m1-v0.1.md) §8 里程碑切片 + §9 风险与开放问题
 > 分级滚动：执行级（当前在做，任务拆到可验收）→ 域级（下一个切片，任务到模块）→ 占位（远期，一行带过）
 > 前序阶段：最小闭环验证（SV1~SV7）✅ 已完成，报告见 [spikes/vertical-slice-m1.md](../spikes/vertical-slice-m1.md)
@@ -189,7 +189,7 @@
 - [x] **pathEvents 进 contract**（M3 T3.1 一并完成）：契约 v2——`PathEvent` 定义在 @lintsight/diagnostic，`LintsightDiagnostic.pathEvents` 承载（空省略），golden 重生成为 report-v2.json（diff 仅 contractVersion 口径，无诊断面漂移）
 - [x] **迁移工具 v0**（2026-12-29）：`lintsight migrate --from eslint [--config] [--output] [--json]` ✅ `config-bridge/migrate.ts` 静态解析 eslint.config.* / .eslintrc.json（不执行配置 JS）→ 规则等价映射报告（✅/🔄/➖）+ 初版 lintsight.config.json（仅写 ✅ 项）；v0 边界（options/spread/作用域）显式告警；6 例测试（config-bridge + CLI，含子命令接线）
 - [x] GitLab CI 模板（SARIF 输出已有，补 CI 集成样例）——M3 T3.2 一并完成（README「CI 集成与分发」）
-- [ ] 平台对接协议评审（诊断指纹 / 抑制同步 / AI 研判字段——需平台团队参与；提案与分期见 `docs/upgrade/o2-*.md` / `o4-*.md`）
+- [ ] 平台对接协议评审（诊断指纹 / 抑制同步 / AI 研判字段——需平台团队参与；提案与分期见 `docs/upgrade/v1.0/o2-*.md` / `o4-*.md`）
 - [x] 引擎 `--concurrency` 参数（2026-12-29）：`lintsight-engine --concurrency <n>` / `--concurrency=<n>`（正整数，缺省全核；非法值 exit 2）；Bun `runEngine` / pipeline / CLI `--concurrency <n>` 透传；Rust 2 组解析测试 + 透传回归测试
 
 ## M3 最小收口（执行级 · 2026-10-15 拍板收敛）
@@ -201,7 +201,7 @@
 ### T3.1 SARIF 消费面补强（code-viewer 试用报告 §7 B3）
 
 - [x] SARIF 字段补强：`version`/`semanticVersion`、`partialFingerprints`（指纹并入，供 Code Scanning 去重）、`helpUri`/规则文档链接、`relatedLocations`（taint 证据链 pathEvents → SARIF 相关位置）——契约 v2（`pathEvents` 进 `LintsightDiagnostic`）+ SARIF 重写（rules 元数据 / codeFlows+relatedLocations 双写 / partialFingerprints / toolVersion），sarif.test.ts 7 组结构断言锁定
-- [ ] 用 GitHub Code Scanning / GitLab SAST 消费面做一次上传实测（需真实仓库/平台凭证；本地 schema 校验与上传步骤见 `docs/upgrade/o3-*.md`）
+- [ ] 用 GitHub Code Scanning / GitLab SAST 消费面做一次上传实测（需真实仓库/平台凭证；本地 schema 校验与上传步骤见 `docs/upgrade/v1.0/o3-*.md`）
 - [x] 验收（代码面）：SARIF schema 结构测试更新完成；平台无警告实测待上一条
 
 ### T3.2 交付欠账收口

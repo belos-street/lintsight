@@ -1,7 +1,7 @@
 # O6 · 性能基准补强 + 热点优化
 
 > 优先级：P2 · 预估：3~5 人日 · 依赖：无（`--concurrency` 已于 2026-12-29 完成）
-> 现状：✅ **已完成（2026-12-31，Review 修订 2）**——NFR-1 报告见 [docs/spikes/nfr-1-performance-v0.1.md](../spikes/nfr-1-performance-v0.1.md)；含冷扫/warm cache/并发 1·4/import-heavy engine-interproc/真实语料子集（门禁外）与基准 schema v3（0.1ms 精度 median + `platform` + runs/warmup 记录）；hyperfine `--runs 7 --warmup 2`，相对回退门禁 = max(20%, 8ms)，跨平台基线仅执行硬上限；连续 3 次 `bun run bench` 通过；回调 span→node 索引已在 O1b 提前落地（本轮补 120 回调回归）。
+> 现状：✅ **已完成（2026-12-31，Review 修订 2）**——NFR-1 报告见 [docs/spikes/nfr-1-performance-v0.1.md](../../spikes/nfr-1-performance-v0.1.md)；含冷扫/warm cache/并发 1·4/import-heavy engine-interproc/真实语料子集（门禁外）与基准 schema v3（0.1ms 精度 median + `platform` + runs/warmup 记录）；hyperfine `--runs 7 --warmup 2`，相对回退门禁 = max(20%, 8ms)，跨平台基线仅执行硬上限；连续 3 次 `bun run bench` 通过；回调 span→node 索引已在 O1b 提前落地（本轮补 120 回调回归）。
 
 ## 1. 目标
 

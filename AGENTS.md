@@ -11,7 +11,7 @@
 - **只聚焦引擎本身的能力**：JS/TS 静态分析（语法规则、CFG/taint/数据流、架构/图规则）与 CLI 输出契约（`json` / `text` / `SARIF`）。
 - **不做服务平台功能**：平台上传/托管集成、CI 平台对接服务、长驻 worker/服务化 API、基线/抑制同步平台、AI 研判平台、Web 控制台、LSP/IDE 插件等。
 - 对外只需保证 **JSON 报告 + SARIF 2.1.0 输出可被消费方解析**；平台消费、上传实测、协议同步、账号/权限/存储等由消费方或平台侧自行负责。
-- `README.md` 中的 GitHub Actions / GitLab YAML 只是消费示例，不是引擎交付物；`docs/upgrade/` 中涉及平台消费/上传/协议同步的条目仅作为参考 backlog，**默认不排入引擎工作计划**；如平台侧提出明确需求，另行单独立项。
+- `README.md` 中的 GitHub Actions / GitLab YAML 只是消费示例，不是引擎交付物；`docs/upgrade/v1.0/` 归档中涉及平台消费/上传/协议同步的条目仅作为历史参考 backlog，**默认不排入引擎工作计划**；当前活跃路线为 `docs/upgrade/v2.0/README.md`；如平台侧提出明确需求，另行单独立项。
 - 动机：避免把有限的引擎研发投入耗在平台功能上，保持分析内核、规则质量、输出契约的可验证与可组合。
 
 ## 铁律（违反即停）
@@ -56,7 +56,7 @@ lintsight/
 │  ├─ requirements/               # 需求与总体技术设计（v0.x 版本化）
 │  ├─ design/                     # 里程碑设计文档（design-m1-v0.1.md）
 │  ├─ spikes/                     # spike/竖切验证报告（可验证证据）
-│  ├─ upgrade/                    # 后续升级路线 O1~O8 详细工作计划
+│  ├─ upgrade/                    # 升级路线：v2.0/ 活跃计划（U1~U4），v1.0/ 归档（O1~O8）
 │  ├─ review-remediation-v0.1.md  # 多维度 Review 修复/优化清单
 │  └─ archive/todo.md             # 历史执行 Todo（M1~M3，已归档）
 ├─ corpus/                        # 回归语料库（M0 交付物，暂未建）
@@ -132,7 +132,8 @@ bun run external:bench -- --suite secbench,ossf-cve --limit 20  # 外部测试�
 | [docs/spikes/type-aware-taint-v0.1.md](docs/spikes/type-aware-taint-v0.1.md) | O1b type-aware taint spike（结论：不自研，走 oxlint `--type-aware`） |
 | [docs/spikes/interproc-taint-v0.1.md](docs/spikes/interproc-taint-v0.1.md) | O1c 跨过程/跨文件 taint 实现证据（TP/FP/协议/语料/bench） |
 | [benchmarks/README.md](benchmarks/README.md) | 外部安全/规则测试集（SecBench.js / OpenSSF CVE / BugsJS / CodeQL / Semgrep；与 PR CI 隔离） |
-| [docs/upgrade/README.md](docs/upgrade/README.md) | 后续升级路线 O1~O8 详细工作计划（当前活跃规划） |
+| [docs/upgrade/v2.0/README.md](docs/upgrade/v2.0/README.md) | 当前活跃升级路线 v2.0（U1~U4：分析深度/规则精度/评测/base 工程） |
+| [docs/upgrade/v1.0/README.md](docs/upgrade/v1.0/README.md) | v1.0 升级路线归档（O1~O8，已完成/历史） |
 | [docs/review-remediation-v0.1.md](docs/review-remediation-v0.1.md) | 多维度 Review 修复与优化清单（R1~R6 已落地 + 后续路线） |
 | [docs/archive/todo.md](docs/archive/todo.md) | 历史执行 Todo（M1~M3，已归档） |
 | [docs/assets/architecture.svg](docs/assets/architecture.svg) | README 双引擎架构图（SVG 源文件） |

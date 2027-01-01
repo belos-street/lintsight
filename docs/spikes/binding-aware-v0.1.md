@@ -1,7 +1,7 @@
 # O1-M0 绑定感知解析 spike 报告 / O1a 实施记录 v0.1
 
 > 日期：2026-12-29 · 基线：`main@6683f92`（工作区干净） · 引擎依赖：oxc crates `=0.150.0`
-> 依据：[o1-analysis-depth.md](../upgrade/o1-analysis-depth.md) §3、[upgrade/README.md](../upgrade/README.md) 范围口径与统一门禁
+> 依据：[o1-analysis-depth.md](../upgrade/v1.0/o1-analysis-depth.md) §3、[v1.0/README.md](../upgrade/v1.0/README.md) 范围口径与统一门禁
 > 状态：**O1-M0 spike 完成并评审通过；O1a 已按 §5 TDD 落地**（验收结果见 §6）
 > 证据附件：[binding-aware-v0.1-evidence.md](./binding-aware-v0.1-evidence.md)（28 个原型合成用例输入/预期/结果、A/B/C 语料对比输出、复跑说明）
 

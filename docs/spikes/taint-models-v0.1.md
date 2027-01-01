@@ -1,6 +1,6 @@
 # O1b taint sanitizer / 框架模型依据 v0.1
 
-> 日期：2026-12-29 · 基线：`main@dbdca34` · 依据：[o1-analysis-depth.md](../upgrade/o1-analysis-depth.md) §4、[binding-aware-v0.1.md](./binding-aware-v0.1.md)
+> 日期：2026-12-29 · 基线：`main@dbdca34` · 依据：[o1-analysis-depth.md](../upgrade/v1.0/o1-analysis-depth.md) §4、[binding-aware-v0.1.md](./binding-aware-v0.1.md)
 > 本文记录 O1b 新增 taint 能力（字段敏感、局部函数摘要、sanitizer/框架表、JSX/React sink）的模型口径与语料漂移归因。
 
 ## 1. 字段/属性敏感传播

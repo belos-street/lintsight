@@ -2,7 +2,7 @@
 
 > 优先级：P1（按需；本地 CLI 能力） · 预估：4~7 人日（仅本地部分） · 依赖：O4（指纹 v2 口径）
 > **范围说明（2026-12-29）**：本文件中的「平台对接协议 / 抑制同步 / AI 研判字段」属于平台侧消费集成，**不计入引擎工作计划**（见 `AGENTS.md` / `README.md`「范围边界」）；引擎侧只评估本地 baseline 文件过滤这一可选 CLI 能力，平台协议同步留作消费方 backlog。
-> 现状：✅ **本地引擎部分已完成（2026-12-30）**——设计决议见 [docs/design/baseline-v0.1.md](../design/baseline-v0.1.md)，参考协议草案见 [docs/design/platform-protocol-v0.1.md](../design/platform-protocol-v0.1.md)；O2 实现时为契约 v4 / `report-v4.json`，**O1c 后当前契约 v5 / `report-v5.json` / `ENTRY_VERSION=5`（baseline 格式与语义不变）**；平台抑制同步/协议评审仍属消费方 backlog。
+> 现状：✅ **本地引擎部分已完成（2026-12-30）**——设计决议见 [docs/design/baseline-v0.1.md](../../design/baseline-v0.1.md)，参考协议草案见 [docs/design/platform-protocol-v0.1.md](../../design/platform-protocol-v0.1.md)；O2 实现时为契约 v4 / `report-v4.json`，**O1c 后当前契约 v5 / `report-v5.json` / `ENTRY_VERSION=5`（baseline 格式与语义不变）**；平台抑制同步/协议评审仍属消费方 backlog。
 
 ## 1. 目标
 

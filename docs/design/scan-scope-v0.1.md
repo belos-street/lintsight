@@ -1,7 +1,7 @@
 # O7 设计：扫描面治理 v0.1
 
 > 日期：2026-12-31 · 状态：✅ 实现完成
-> 依据：[o7-scan-scope.md](../upgrade/o7-scan-scope.md) · 相关：[o8-delivery-ux.md](../upgrade/o8-delivery-ux.md)（Windows/CI 路径兼容）
+> 依据：[o7-scan-scope.md](../upgrade/v1.0/o7-scan-scope.md) · 相关：[o8-delivery-ux.md](../upgrade/v1.0/o8-delivery-ux.md)（Windows/CI 路径兼容）
 
 ## 1. 决策摘要
 

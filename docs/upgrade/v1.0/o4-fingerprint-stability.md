@@ -3,7 +3,7 @@
 > 优先级：P0（O2 baseline 与平台契约前置） · 预估：3~5 人日 · 依赖：无
 > 现状：`packages/lintsight-diagnostic/src/index.ts::computeFingerprint` 为
 > `sha256(ruleId \0 file \0 offset:length:line:column \0 message)`；包含绝对 offset/line/message 文案。
-> 状态：✅ **已实现（2026-12-30）** — 决议设计见 [docs/design/fingerprint-v2-v0.1.md](../design/fingerprint-v2-v0.1.md)；契约 v3 + golden `report-v3.json` + SARIF 双键；O3 官方 SARIF schema 校验为下一项。
+> 状态：✅ **已实现（2026-12-30）** — 决议设计见 [docs/design/fingerprint-v2-v0.1.md](../../design/fingerprint-v2-v0.1.md)；契约 v3 + golden `report-v3.json` + SARIF 双键；O3 官方 SARIF schema 校验为下一项。
 
 ## 1. 问题
 

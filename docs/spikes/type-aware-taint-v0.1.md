@@ -1,7 +1,7 @@
 # type-aware taint spike v0.1
 
 > 日期：2026-12-29 · 基线：`main@dbdca34`（O1a 完成后、O1b 开发中） · 依赖：oxc crates `=0.150.0` / oxlint `1.83.0`
-> 依据：[o1-analysis-depth.md](../upgrade/o1-analysis-depth.md) §4、[tsgolint-spike3.md](./tsgolint-spike3.md)（oxlint `--type-aware` 实测）、`crates/lintsight-engine/src/protocol.rs`、`packages/lintsight-cli/src/{oxlint-bridge,pipeline}.ts`
+> 依据：[o1-analysis-depth.md](../upgrade/v1.0/o1-analysis-depth.md) §4、[tsgolint-spike3.md](./tsgolint-spike3.md)（oxlint `--type-aware` 实测）、`crates/lintsight-engine/src/protocol.rs`、`packages/lintsight-cli/src/{oxlint-bridge,pipeline}.ts`
 > 结论：**保持铁律 3，不在 Rust 深度引擎内自实现或消费 tsgolint 类型事实；type-aware 规则继续走 oxlint `--type-aware`。**
 
 ## 1. 问题
@@ -36,7 +36,7 @@ O1b 过程内 taint 已升级为字段/属性敏感 + 局部函数摘要 + 框�
 
 1. **不把 tsgolint 类型事实接入 Rust taint 引擎**（不新增协议字段、不改 `EngineInput`、不新依赖）；O1b 的字段敏感/局部函数/框架模型基于 AST 语义、绑定与流近似，保持确定性/fail-open。
 2. **type-aware 需求映射到 oxlint `--type-aware`**：`typeAware` 配置与 `typescript/*` 规则集是唯一 type-aware 通道；tsgolint 缺失自动降级并提示（现状保持）。
-3. **关闭该方向**：`docs/upgrade/o1-analysis-depth.md` O1b type-aware taint spike 条目按本报告结论关闭；若未来重新开启（例如需要类型收窄的白名单/字段敏感），需单独设计：
+3. **关闭该方向**：`docs/upgrade/v1.0/o1-analysis-depth.md` O1b type-aware taint spike 条目按本报告结论关闭；若未来重新开启（例如需要类型收窄的白名单/字段敏感），需单独设计：
    - 先定义稳定、可选的类型事实协议与 fail-open 降级路径；
    - 过铁律 3 评审（不自实现 type-aware 规则）与缓存指纹（tsconfig/tsgolint 版本）；
    - 用字段敏感/FP/Recall 语料证明收益大于协议与序列化成本。

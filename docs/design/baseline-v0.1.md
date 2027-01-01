@@ -1,7 +1,7 @@
 # O2 设计：本地 baseline 过滤 v0.1
 
 > 日期：2026-12-30 · 状态：✅ 本地引擎能力实现完成（平台抑制同步/协议属消费方 backlog）
-> 依据：[o2-baseline-suppression.md](../upgrade/o2-baseline-suppression.md)（仅本地部分）· 依赖：[fingerprint-v2-v0.1.md](./fingerprint-v2-v0.1.md)（O4 指纹 v2）
+> 依据：[o2-baseline-suppression.md](../upgrade/v1.0/o2-baseline-suppression.md)（仅本地部分）· 依赖：[fingerprint-v2-v0.1.md](./fingerprint-v2-v0.1.md)（O4 指纹 v2）
 > 相关：[platform-protocol-v0.1.md](./platform-protocol-v0.1.md)（消费方参考草案）
 > 注（O1c 后）：本文档 §1-§5 记录 O2 当时的契约 v4；**O1c 已将 `CONTRACT_VERSION` 升至 `5`（`PathEvent.file` 跨文件事件），golden 为 `report-v5.json`，缓存 `ENTRY_VERSION=5` / `contract@5`**；baseline 文件格式（v1 / fingerprintVersion `"2"`）与语义不变，跨文件 `pathEvents[].file` 证据链随诊断一并进入 baseline 匹配/报告。
 

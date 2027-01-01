@@ -1,7 +1,7 @@
 # M4 设计：O1c 调用图 + 跨过程/跨文件 taint v0.1
 
 > 日期：2026-12-30 · 状态：✅ 实现完成（本地引擎；设计 + spike 证据见 [interproc-taint-v0.1.md](../spikes/interproc-taint-v0.1.md)）
-> 依据：[o1-analysis-depth.md](../upgrade/o1-analysis-depth.md) §5 · 依赖：O4 指纹 v2、O3 SARIF/URI、O5 协议健壮性、O2 baseline
+> 依据：[o1-analysis-depth.md](../upgrade/v1.0/o1-analysis-depth.md) §5 · 依赖：O4 指纹 v2、O3 SARIF/URI、O5 协议健壮性、O2 baseline
 > 配套：[taint-models-v0.1.md](../spikes/taint-models-v0.1.md)、[binding-aware-v0.1.md](../spikes/binding-aware-v0.1.md)
 
 ## 1. 目标与范围（v0 定稿）

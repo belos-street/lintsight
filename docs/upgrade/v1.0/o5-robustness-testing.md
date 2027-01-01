@@ -1,7 +1,7 @@
 # O5 · 鲁棒性测试（属性/畸形输入/边界语料）
 
 > 优先级：P2（可与阶段 1 并行） · 预估：3~5 人日 · 依赖：无
-> 现状：✅ **已完成（2026-12-30）**——设计/证据见 [docs/design/robustness-testing-v0.1.md](../design/robustness-testing-v0.1.md)；`bun run test` 229 用例、`cargo test` 109 用例；新增固定种子 JSONC 属性测试、协议/归一化加固、Rust 边界/预算/回调深度测试与 `bun run robustness:smoke`。
+> 现状：✅ **已完成（2026-12-30）**——设计/证据见 [docs/design/robustness-testing-v0.1.md](../../design/robustness-testing-v0.1.md)；`bun run test` 229 用例、`cargo test` 109 用例；新增固定种子 JSONC 属性测试、协议/归一化加固、Rust 边界/预算/回调深度测试与 `bun run robustness:smoke`。
 
 ## 1. 目标
 

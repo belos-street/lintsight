@@ -1,7 +1,7 @@
 # O4 设计：指纹 v2（上下文稳定指纹）v0.1
 
 > 日期：2026-12-30 · 状态：✅ 实现完成并经 Review 通过（契约 v3）
-> 依据：[o4-fingerprint-stability.md](../upgrade/o4-fingerprint-stability.md) · 相关：[design-m2-v0.1.md](./design-m2-v0.1.md)（诊断契约 v2）、[o3-sarif-compliance-upload.md](../upgrade/o3-sarif-compliance-upload.md)（SARIF 本地校验后续）
+> 依据：[o4-fingerprint-stability.md](../upgrade/v1.0/o4-fingerprint-stability.md) · 相关：[design-m2-v0.1.md](./design-m2-v0.1.md)（诊断契约 v2）、[o3-sarif-compliance-upload.md](../upgrade/v1.0/o3-sarif-compliance-upload.md)（SARIF 本地校验后续）
 > 度量脚本：`scripts/fingerprint-stability.ts`（确定性、离线；固定模拟编辑场景）
 
 ## 1. 问题与目标

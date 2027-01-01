@@ -1,7 +1,7 @@
 # O5 设计：鲁棒性测试（属性/畸形输入/边界语料）v0.1
 
 > 日期：2026-12-30 · 状态：✅ 实现完成
-> 依据：[o5-robustness-testing.md](../upgrade/o5-robustness-testing.md)
+> 依据：[o5-robustness-testing.md](../upgrade/v1.0/o5-robustness-testing.md)
 > 原则：确定性、可重复、无外部依赖（除已锁定工具链）；优先拦 panic/hang/静默吞错，不追覆盖率数字。
 
 ## 1. 交付总览

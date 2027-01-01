@@ -29,7 +29,7 @@
 - **范围内**：JS/TS/JSX/TSX/Vue SFC 静态分析（oxlint 语法规则 + 自有规则 + Rust 引擎 taint/数据流/架构规则）、统一诊断模型、JSON / text / SARIF 2.1.0 报告输出、CLI 配置与 exit code 契约。TSX/JSX 基础扫描/解析、Vue `lang="tsx|jsx"` 虚拟块、JSX 污点语义与 `no-html-injection` React/DOM sink 已支持；`config-bridge` 支持 `plugins` 透传启用 oxlint `react`/`jsx-a11y` 等内置插件。
 - **明确不做（非目标）**：SARIF 平台上传/托管、平台 API/长驻服务/worker、基线抑制同步平台、AI 研判平台、Web 控制台、LSP/IDE 插件、账号/权限/存储等平台侧能力。
 - **对外契约**：消费方拿到 JSON 或 SARIF 报告即可自行接入平台；README 中的 GitHub Actions / GitLab YAML 仅是消费示例，不是引擎交付物。
-- **规划口径**：`docs/upgrade/` 中涉及平台上传、平台协议同步等条目仅为参考 backlog，不默认进入引擎排期；引擎侧优先投入分析能力、规则质量、报告契约与性能/鲁棒性。
+- **规划口径**：当前活跃升级路线见 [docs/upgrade/v2.0/README.md](docs/upgrade/v2.0/README.md)（`U1~U4`）；`docs/upgrade/v1.0/` 归档中涉及平台上传、平台协议同步等条目仅作历史参考 backlog，不默认进入引擎排期；引擎侧优先投入分析能力、规则质量、报告契约与性能/鲁棒性。
 
 ## 快速开始
 
@@ -367,7 +367,8 @@ bun run robustness:smoke  # O5 固定种子全链路健壮性 smoke
 | [docs/spikes/](docs/spikes/)                                                     | 可行性验证与实测报告（竖切 / oxc crate / tsgolint / taint PoC / juice-shop 召回） |
 | [docs/review-remediation-v0.1.md](docs/review-remediation-v0.1.md)               | 多维度 Review 修复与优化清单（R1\~R6 已落地 + 后续路线）                             |
 | [benchmarks/README.md](benchmarks/README.md)                                     | 外部安全/规则测试集（SecBench.js / OpenSSF CVE / BugsJS / CodeQL / Semgrep；与 PR CI 隔离） |
-| [docs/upgrade/README.md](docs/upgrade/README.md)                                 | 后续升级路线 O1\~O8 详细工作计划（分解/验收/依赖）                                    |
+| [docs/upgrade/v2.0/README.md](docs/upgrade/v2.0/README.md)                       | v2.0 升级路线（当前活跃规划：U1~U4，轻量工程级 JS/TS SAST）                    |
+| [docs/upgrade/v1.0/README.md](docs/upgrade/v1.0/README.md)                       | v1.0 升级路线归档（O1~O8 已完成/历史记录）                                       |
 | [docs/archive/todo.md](docs/archive/todo.md)                                     | 历史执行 Todo（M1\~M3，已归档）                                             |
 
 ## 状态与路线图
@@ -375,7 +376,7 @@ bun run robustness:smoke  # O5 固定种子全链路健壮性 smoke
 - **M1（oxlint 基座 + Bun 封装）**：已完成——7 个执行切片 + 3 个真实项目试用（127 文件 / 43 诊断 / 误报标注反哺 2 条规则行为）。
 - **M2（Rust 深度引擎）**：已完成——sidecar 协议、CFG taint 引擎、7 条 taint 规则 + `no-eval` + 3 条治理规则（共 11 条引擎规则）、双报消解、SARIF、rayon 并行（当前基准 1.46M LOC/s）；M2.7 精度批次（测试文件豁免 -89% 凭证噪音、taint 边界补齐、消解对扩充、架构能力 3 项）收官；O1a 绑定感知 + O1b 字段/局部函数/JSX 增强已落地。
 - **M3（最小收口）**：已完成——SARIF 消费面补强（codeFlows / relatedLocations / partialFingerprints）、GitLab/GitHub CI 集成样例与二进制分发说明、juice-shop 召回率 17/26（静态可对照面 65%）；2026-12-28 Review 修复（缓存正确性、错误路径 exit 2、子进程超时、协议校验、跨平台路径、clippy/文档门禁，见 [review-remediation-v0.1.md](docs/review-remediation-v0.1.md)）。
-- **后续增强（2026-12-29）**：引擎 `--concurrency` 参数、`lintsight migrate --from eslint` v0、Rust 引擎按 `rules/` / `taint/` / `analysis/` 模块化拆分；后续路线见 [docs/upgrade/README.md](docs/upgrade/README.md)（O1\~O8 计划，平台向能力仅参考 backlog）。
+- **后续增强（2026-12-29）**：引擎 `--concurrency` 参数、`lintsight migrate --from eslint` v0、Rust 引擎按 `rules/` / `taint/` / `analysis/` 模块化拆分；当前活跃升级路线见 [docs/upgrade/v2.0/README.md](docs/upgrade/v2.0/README.md)，历史 O1\~O8 归档见 [docs/upgrade/v1.0/README.md](docs/upgrade/v1.0/README.md)。
 - **O2（已完成，2026-12-30）**：本地 baseline 过滤（`lintsight --baseline` / `--update-baseline` / `--include-suppressed`；当前契约 v5 + `report-v5.json`；平台抑制同步仍为消费方 backlog）。
 - **O1c/M4（已完成，2026-12-30）**：跨过程/跨文件 taint（摘要不动点 + 0-CFA + `PathEvent.file` 跨文件证据链；契约 v5）。
 - **O6/O7/O8（已完成，2026-12-31）**：O6 性能基准补强（warm cache / 并发 1·4 / import-heavy / 真实语料子集 + NFR-1 报告）；O7 扫描面治理（`.gitignore` 默认启用/嵌套/剪枝 + 外部路径归一 + 去重 + symlink 安全）；O8 交付体验（缓存统计 `--stats-json`/`LINTSIGHT_STATS=1`、三平台 CI 与 Windows 兼容、发布产物脚本/runbook、`migrate` v1 options/overrides/本地 preset）。

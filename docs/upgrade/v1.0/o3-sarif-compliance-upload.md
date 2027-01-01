@@ -2,7 +2,7 @@
 
 > 优先级：P1（本地部分） · 预估：2~4 人日（本地） · 依赖：无
 > **范围说明（2026-12-29）**：SARIF 输出质量（schema 校验、URI、元数据）属于引擎本身职责；**真实平台上传实测属于消费方集成示例，不作为引擎任务或出口条件**（见 `AGENTS.md` / `README.md`「范围边界」）。上传步骤保留作参考 runbook。
-> 现状：`packages/lintsight-formatter/src/sarif.ts` 已输出 SARIF 2.1.0 结构；**本地引擎部分已完成（2026-12-30）**——官方 schema 校验、URI 编码、规则元数据补全，见 [docs/design/sarif-compliance-v0.1.md](../design/sarif-compliance-v0.1.md)；§2.3 真实平台上传实测仍为消费方参考 backlog（非引擎交付/出口条件）。
+> 现状：`packages/lintsight-formatter/src/sarif.ts` 已输出 SARIF 2.1.0 结构；**本地引擎部分已完成（2026-12-30）**——官方 schema 校验、URI 编码、规则元数据补全，见 [docs/design/sarif-compliance-v0.1.md](../../design/sarif-compliance-v0.1.md)；§2.3 真实平台上传实测仍为消费方参考 backlog（非引擎交付/出口条件）。
 
 ## 1. 目标
 
@@ -36,7 +36,7 @@
   - `helpUri` 已有（修复中文锚点百分号编码 `#%E8%A7%84%E5%88%99%E9%9D%A2`，满足 `format: uri`）；`help.text` 可选（`SarifRuleMeta.helpText`，schema 允许省略）；
   - `defaultConfiguration.level` 已有；`properties.tags`（注册表 `tags`，JS 规则与插件 `meta.tags` 一致、引擎规则 `cwe-*`；`registry.test.ts` 一致性校验）已实现；JS 规则 `rationale` 与插件 `meta.docs.rationale` 同步，`fullDescription` 不再只是重复 shortDescription；
   - `driver.rules[].id` 与 `results[].ruleIndex/ruleId` 一致性已有测试（CLI e2e 补断言）。
-- [x] `partialFingerprints` 与 O4 联动：保留 `lintsightFingerprintV1` 兼容键，同时写 `lintsightFingerprintV2`（O4 已定稿并在 SARIF 测试锁定，见 [fingerprint-v2-v0.1.md](../design/fingerprint-v2-v0.1.md)）；O3 本地官方 schema 校验已完成。
+- [x] `partialFingerprints` 与 O4 联动：保留 `lintsightFingerprintV1` 兼容键，同时写 `lintsightFingerprintV2`（O4 已定稿并在 SARIF 测试锁定，见 [fingerprint-v2-v0.1.md](../../design/fingerprint-v2-v0.1.md)）；O3 本地官方 schema 校验已完成。
 - [x] `codeFlows`/`relatedLocations` 校验：`PathEventLike.file?: string` 预留（O1c 跨文件事件时 `artifactLocation.uri` 使用事件自己的文件并编码；当前同文件回落诊断文件），测试锁定。
 
 ### 2.3 真实平台上传实测（外部依赖，⏳ 需仓库/凭证；按范围边界属消费方参考 backlog，不作为引擎交付/出口条件）

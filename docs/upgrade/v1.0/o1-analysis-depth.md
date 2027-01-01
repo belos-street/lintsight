@@ -119,7 +119,7 @@
 
 ## 5. O1c：调用图 + 跨过程/跨文件 taint（预估 15~30 人日，先设计再实现）
 
-> 状态（2026-12-30）：✅ **已完成 v0**——设计 [design-m4-v0.1.md](../design/design-m4-v0.1.md) + 证据 [interproc-taint-v0.1.md](../spikes/interproc-taint-v0.1.md)；摘要不动点 + `PathEvent.file`（契约 v5 + `report-v5.json`）。
+> 状态（2026-12-30）：✅ **已完成 v0**——设计 [design-m4-v0.1.md](../../design/design-m4-v0.1.md) + 证据 [interproc-taint-v0.1.md](../../spikes/interproc-taint-v0.1.md)；摘要不动点 + `PathEvent.file`（契约 v5 + `report-v5.json`）。
 
 **前置**：先产出 `docs/design/design-m4-v0.1.md` 与 spike（`docs/spikes/interproc-taint-v0.1.md`），评审通过后拆执行级任务。
 
