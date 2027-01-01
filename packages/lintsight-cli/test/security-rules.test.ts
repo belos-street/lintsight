@@ -65,6 +65,11 @@ describe('P0 安全规则契约', () => {
       {
         file: 'fixtures/options/locale/no-hardcoded-credentials.good-1.ts',
         expect: []
+      },
+      // Pencilblue 误报反哺：语言代码文件名（de-DE.ts）的 UI 文案豁免
+      {
+        file: 'fixtures/options/locale-lang/de-DE.ts',
+        expect: []
       }
     ]
     const { tester, results } = await runCases(
@@ -88,9 +93,19 @@ describe('P0 安全规则契约', () => {
         file: 'fixtures/ts/no-unsafe-regex.bad-3.ts',
         expect: [{ line: 3, column: 10 }]
       },
+      {
+        file: 'fixtures/ts/no-unsafe-regex.bad-4.ts',
+        expect: [{ line: 3, column: 10 }]
+      },
+      {
+        file: 'fixtures/ts/no-unsafe-regex.bad-5.ts',
+        expect: [{ line: 3, column: 10 }]
+      },
       { file: 'fixtures/ts/no-unsafe-regex.good-1.ts', expect: [] },
       { file: 'fixtures/ts/no-unsafe-regex.good-2.ts', expect: [] },
-      { file: 'fixtures/ts/no-unsafe-regex.good-3.ts', expect: [] }
+      { file: 'fixtures/ts/no-unsafe-regex.good-3.ts', expect: [] },
+      // CVE-2018-3738 修复后误报反哺：互斥前缀分组不是嵌套量词
+      { file: 'fixtures/ts/no-unsafe-regex.good-4.ts', expect: [] }
     ]
     const { tester, results } = await runCases(
       'lintsight/no-unsafe-regex',
@@ -120,6 +135,11 @@ describe('P0 安全规则契约', () => {
       {
         file: 'fixtures/ts/no-prototype-pollution-syntax.good-2.ts',
         expect: []
+      },
+      // Express 误报反哺：对象字面量 __proto__ 设定原型不是原型污染
+      {
+        file: 'fixtures/ts/no-prototype-pollution-syntax.good-3.ts',
+        expect: []
       }
     ]
     const { tester, results } = await runCases(
@@ -143,8 +163,30 @@ describe('P0 安全规则契约', () => {
         file: 'fixtures/ts/no-child-process-nonliteral.bad-3.ts',
         expect: [{ line: 3, column: 10 }]
       },
+      {
+        file: 'fixtures/ts/no-child-process-nonliteral.bad-4.ts',
+        expect: [{ line: 5, column: 10 }]
+      },
+      {
+        file: 'fixtures/ts/no-child-process-nonliteral.bad-5.ts',
+        expect: [{ line: 5, column: 10 }]
+      },
+      {
+        file: 'fixtures/ts/no-child-process-nonliteral.bad-6.ts',
+        expect: [{ line: 5, column: 10 }]
+      },
+      {
+        file: 'fixtures/ts/no-child-process-nonliteral.bad-7.ts',
+        expect: [{ line: 5, column: 10 }]
+      },
+      {
+        file: 'fixtures/ts/no-child-process-nonliteral.bad-8.ts',
+        expect: [{ line: 5, column: 10 }]
+      },
       { file: 'fixtures/ts/no-child-process-nonliteral.good-1.ts', expect: [] },
-      { file: 'fixtures/ts/no-child-process-nonliteral.good-2.ts', expect: [] }
+      { file: 'fixtures/ts/no-child-process-nonliteral.good-2.ts', expect: [] },
+      { file: 'fixtures/ts/no-child-process-nonliteral.good-3.ts', expect: [] },
+      { file: 'fixtures/ts/no-child-process-nonliteral.good-4.ts', expect: [] }
     ]
     const { tester, results } = await runCases(
       'lintsight/no-child-process-nonliteral',
@@ -172,10 +214,28 @@ describe('P0 安全规则契约', () => {
         file: 'fixtures/ts/no-non-literal-fs-filename.bad-4.ts',
         expect: [{ line: 6, column: 10 }]
       },
+      {
+        file: 'fixtures/ts/no-non-literal-fs-filename.bad-5.ts',
+        expect: [{ line: 5, column: 10 }]
+      },
+      {
+        file: 'fixtures/ts/no-non-literal-fs-filename.bad-6.ts',
+        expect: [{ line: 5, column: 10 }]
+      },
+      {
+        file: 'fixtures/ts/no-non-literal-fs-filename.bad-7.ts',
+        expect: [{ line: 5, column: 10 }]
+      },
       { file: 'fixtures/ts/no-non-literal-fs-filename.good-1.ts', expect: [] },
       { file: 'fixtures/ts/no-non-literal-fs-filename.good-2.ts', expect: [] },
       // T1.19 #1 反哺：未导出 helper 的路径参数（含闭包引用外层参数）→ 豁免
-      { file: 'fixtures/ts/no-non-literal-fs-filename.good-3.ts', expect: [] }
+      { file: 'fixtures/ts/no-non-literal-fs-filename.good-3.ts', expect: [] },
+      { file: 'fixtures/ts/no-non-literal-fs-filename.good-4.ts', expect: [] },
+      // OSSF postPatch 误报反哺：安全来源/命名路径变量不触发
+      { file: 'fixtures/ts/no-non-literal-fs-filename.good-5.ts', expect: [] },
+      { file: 'fixtures/ts/no-non-literal-fs-filename.good-6.ts', expect: [] },
+      { file: 'fixtures/ts/no-non-literal-fs-filename.good-7.ts', expect: [] },
+      { file: 'fixtures/ts/no-non-literal-fs-filename.good-8.ts', expect: [] }
     ]
     const { tester, results } = await runCases(
       'lintsight/no-non-literal-fs-filename',
@@ -293,7 +353,8 @@ describe('P0 安全规则契约', () => {
       },
       { file: 'fixtures/ts/no-innerhtml-assignment.good-1.ts', expect: [] },
       { file: 'fixtures/ts/no-innerhtml-assignment.good-2.ts', expect: [] },
-      { file: 'fixtures/ts/no-innerhtml-assignment.good-3.ts', expect: [] }
+      { file: 'fixtures/ts/no-innerhtml-assignment.good-3.ts', expect: [] },
+      { file: 'fixtures/ts/no-innerhtml-assignment.good-4.ts', expect: [] }
     ]
     const { tester, results } = await runCases(
       'lintsight/no-innerhtml-assignment',
@@ -387,7 +448,9 @@ describe('P0 安全规则契约', () => {
         expect: [{ line: 3, column: 3 }]
       },
       { file: 'fixtures/ts/no-insecure-cookie.good-1.ts', expect: [] },
-      { file: 'fixtures/ts/no-insecure-cookie.good-2.ts', expect: [] }
+      { file: 'fixtures/ts/no-insecure-cookie.good-2.ts', expect: [] },
+      // Express clearCookie 内部 this.cookie 与非响应对象 cookie 方法误报反哺
+      { file: 'fixtures/ts/no-insecure-cookie.good-3.ts', expect: [] }
     ]
     const { tester, results } = await runCases(
       'lintsight/no-insecure-cookie',

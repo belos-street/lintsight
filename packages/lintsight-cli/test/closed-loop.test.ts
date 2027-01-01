@@ -27,7 +27,7 @@ describe('竖切闭环（§11.3）', () => {
     const own = r1.report!.diagnostics.filter(
       (d) => d.ruleId === 'lintsight/no-empty-catch'
     )
-    expect(own).toHaveLength(5) // bad-1 / bad-2 / bad-3(×2) / .vue(×1)
+    expect(own).toHaveLength(6) // bad-1 / bad-2 / bad-3(×2) / .vue(×1) / no-swallowed good-7 跨规则
 
     // TS 轨道
     expect(

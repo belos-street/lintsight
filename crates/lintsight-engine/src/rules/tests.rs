@@ -28,6 +28,21 @@ fn ignores_member_call_and_clean_code() {
 }
 
 #[test]
+fn detects_function_constructor_call_and_new() {
+    let spans = hits("Function('return 1')()\n");
+    assert_eq!(spans.len(), 1, "Function(...) 直接调用应命中");
+    assert_eq!(spans[0].start, 0);
+
+    let spans = hits("new Function('return 1')\n");
+    assert_eq!(spans.len(), 1, "new Function(...) 构造应命中");
+    assert_eq!(spans[0].start, 0);
+
+    // 普通函数声明/成员调用不受影响
+    assert!(hits("const F = function () {}\nF()\n").is_empty());
+    assert!(hits("foo.Function('1')\n").is_empty());
+}
+
+#[test]
 fn no_eval_works_in_tsx_and_jsx() {
     for (path, src) in [
         (

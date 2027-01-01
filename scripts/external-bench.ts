@@ -16,11 +16,15 @@ import { fileURLToPath } from 'node:url'
 import { registry } from '../packages/lintsight-diagnostic/src/registry'
 import { runPipeline } from '../packages/lintsight-cli/src/pipeline'
 import {
+  BENCH_SCAN_EXTS,
   countBy,
+  isScannableFile,
+  mapLinesThroughDiff,
   nearLine,
   normalizeRelativePath,
   parseGithubRepo,
   parseSink,
+  resolveSinkFile,
   rulesForOssfWeakness,
   rulesForSecBenchClass,
   stratifiedSample
@@ -34,15 +38,6 @@ import {
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
 const CACHE_ROOT = path.join(EXTERNAL_ROOT, '.cache')
 const BENCH_CONFIG = path.join(CACHE_ROOT, 'lintsight-bench.config.json')
-const SCAN_EXTS = new Set([
-  '.ts',
-  '.tsx',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.cjs',
-  '.vue'
-])
 const SINK_LINE_TOLERANCE = 3
 
 interface DiagnosticLite {
@@ -59,6 +54,11 @@ interface BaseReport {
   commit: string
   description?: string
   elapsedMs: number
+}
+
+interface WalkFile {
+  abs: string
+  rel: string
 }
 
 function readOption(argv: string[], name: string): string | undefined {
@@ -91,8 +91,19 @@ async function ensureBenchConfig(): Promise<void> {
   )
 }
 
-async function listScanFiles(rootAbs: string): Promise<string[]> {
-  const out: string[] = []
+async function readHead(abs: string, bytes = 256): Promise<string> {
+  try {
+    return await Bun.file(abs).slice(0, bytes).text()
+  } catch {
+    return ''
+  }
+}
+
+async function listAllFiles(
+  rootAbs: string,
+  excludeDirs: ReadonlySet<string> = new Set(['node_modules', '.git'])
+): Promise<WalkFile[]> {
+  const out: WalkFile[] = []
   const walk = async (dir: string): Promise<void> => {
     let entries
     try {
@@ -102,17 +113,38 @@ async function listScanFiles(rootAbs: string): Promise<string[]> {
     }
     for (const entry of entries) {
       if (entry.isDirectory()) {
-        if (entry.name === 'node_modules' || entry.name === '.git') continue
+        if (excludeDirs.has(entry.name)) continue
         await walk(path.join(dir, entry.name))
         continue
       }
       if (!entry.isFile()) continue
-      if (!SCAN_EXTS.has(path.extname(entry.name))) continue
-      out.push(path.join(dir, entry.name))
+      const abs = path.join(dir, entry.name)
+      out.push({
+        abs,
+        rel: path.relative(rootAbs, abs).split(path.sep).join('/')
+      })
     }
   }
   await walk(rootAbs)
-  return out.sort()
+  return out.sort((a, b) => a.rel.localeCompare(b.rel))
+}
+
+async function listScannableFiles(
+  rootAbs: string,
+  excludeDirs: ReadonlySet<string> = new Set(['node_modules', '.git'])
+): Promise<WalkFile[]> {
+  const all = await listAllFiles(rootAbs, excludeDirs)
+  const out: WalkFile[] = []
+  for (const f of all) {
+    const ext = path.extname(f.rel).toLowerCase()
+    if (BENCH_SCAN_EXTS.has(ext)) {
+      out.push(f)
+      continue
+    }
+    if (ext !== '') continue
+    if (isScannableFile(f.rel, await readHead(f.abs))) out.push(f)
+  }
+  return out
 }
 
 function toLiteDiagnostics(
@@ -134,19 +166,6 @@ function toLiteDiagnostics(
   }))
 }
 
-function rebaseDiagnostics(
-  diagnostics: readonly DiagnosticLite[],
-  rootAbs: string
-): DiagnosticLite[] {
-  return diagnostics.map((d) => {
-    const abs = path.isAbsolute(d.file) ? d.file : path.resolve(ROOT, d.file)
-    return {
-      ...d,
-      file: path.relative(rootAbs, abs).split(path.sep).join('/')
-    }
-  })
-}
-
 async function scanFiles(files: string[]): Promise<DiagnosticLite[]> {
   if (files.length === 0) return []
   const result = await runPipeline(files, {
@@ -159,6 +178,47 @@ async function scanFiles(files: string[]): Promise<DiagnosticLite[]> {
     throw new Error(`scan failed: ${result.error ?? 'unknown error'}`)
   }
   return toLiteDiagnostics(result.report.diagnostics)
+}
+
+/** 以 rootAbs 为基准回映射诊断路径；无扩展名 JS 脚本复制为临时 .js 交给 pipeline */
+async function scanRootFiles(
+  entries: readonly WalkFile[],
+  rootAbs: string
+): Promise<DiagnosticLite[]> {
+  const tmpDir = path.join(CACHE_ROOT, 'scan-tmp')
+  const tmpMap = new Map<string, string>()
+  const scanPaths: string[] = []
+  for (const e of entries) {
+    const ext = path.extname(e.abs).toLowerCase()
+    if (BENCH_SCAN_EXTS.has(ext)) {
+      scanPaths.push(e.abs)
+      continue
+    }
+    if (ext === '' && isScannableFile(e.rel, await readHead(e.abs))) {
+      await mkdir(tmpDir, { recursive: true })
+      const tmpAbs = path.join(
+        tmpDir,
+        `${String(Bun.hash(e.abs)).replace(/[^a-zA-Z0-9_-]/g, '_')}.js`
+      )
+      await writeFile(tmpAbs, await Bun.file(e.abs).text())
+      tmpMap.set(path.resolve(tmpAbs), e.rel)
+      scanPaths.push(tmpAbs)
+    }
+  }
+  const raw = await scanFiles(scanPaths)
+  const rootResolved = path.resolve(rootAbs)
+  return raw.map((d) => {
+    const abs = path.isAbsolute(d.file)
+      ? path.resolve(d.file)
+      : path.resolve(ROOT, d.file)
+    const tempRel = tmpMap.get(abs)
+    return {
+      ...d,
+      file:
+        tempRel ??
+        path.relative(rootResolved, abs).split(path.sep).join('/')
+    }
+  })
 }
 
 function parseErrorCount(diags: readonly DiagnosticLite[]): number {
@@ -208,6 +268,40 @@ interface SecBenchCase {
   version: string
   sink: { file: string; line: number; column: number }
   rules: string[]
+}
+
+interface SecBenchStats {
+  available: number
+  selected: number
+  scanned: number
+  sinkNearHits: number
+  sinkExactHits: number
+  mappedRuleNearHits: number
+  mappedRuleFileHits: number
+  noiseOnlyHits: number
+  miss: number
+  sinkMissing: number
+  sinkPathRemapped: number
+  unavailable: number
+  noFiles: number
+}
+
+function emptySecBenchStats(): SecBenchStats {
+  return {
+    available: 0,
+    selected: 0,
+    scanned: 0,
+    sinkNearHits: 0,
+    sinkExactHits: 0,
+    mappedRuleNearHits: 0,
+    mappedRuleFileHits: 0,
+    noiseOnlyHits: 0,
+    miss: 0,
+    sinkMissing: 0,
+    sinkPathRemapped: 0,
+    unavailable: 0,
+    noFiles: 0
+  }
 }
 
 async function ensureNpmPackage(
@@ -324,72 +418,103 @@ async function runSecBench(limit: number): Promise<{
     }
   }
   const selected = stratifiedSample(cases, limit, (c) => c.className)
-  const byClass: Record<
-    string,
-    {
-      available: number
-      selected: number
-      scanned: number
-      sinkNearHits: number
-      sinkExactHits: number
-      mappedRuleNearHits: number
-      mappedRuleFileHits: number
-      unavailable: number
-      noFiles: number
-    }
-  > = {}
+  const byClass: Record<string, SecBenchStats> = {}
   for (const c of cases) {
-    byClass[c.className] ??= {
-      available: 0,
-      selected: 0,
-      scanned: 0,
-      sinkNearHits: 0,
-      sinkExactHits: 0,
-      mappedRuleNearHits: 0,
-      mappedRuleFileHits: 0,
-      unavailable: 0,
-      noFiles: 0
-    }
+    byClass[c.className] ??= emptySecBenchStats()
     byClass[c.className].available++
   }
   const caseReports: Record<string, unknown>[] = []
+  const pkgScanCache = new Map<string, Promise<DiagnosticLite[]>>()
   for (const c of selected) {
-    byClass[c.className].selected++
+    byClass[c.className] ??= emptySecBenchStats()
+    const stats = byClass[c.className]
+    stats.selected++
     let status = 'miss'
     let diags: DiagnosticLite[] = []
     let reason: string | undefined
+    let resolvedSinkFile: string | undefined
+    let sinkFile: string | undefined
     try {
       const pkgRoot = await ensureNpmPackage(c.pkg, c.version)
-      const files = await listScanFiles(pkgRoot)
-      if (files.length === 0) {
+      const allFiles = await listAllFiles(
+        pkgRoot,
+        new Set(['node_modules', '.git', 'coverage', '.nyc_output'])
+      )
+      if (allFiles.length === 0) {
         status = 'no-files'
-        byClass[c.className].noFiles++
+        stats.noFiles++
       } else {
-        const raw = await scanFiles(files)
-        diags = rebaseDiagnostics(raw, pkgRoot)
-        byClass[c.className].scanned++
-        const sinkFile = c.sink.file
-        const sinkDiags = diags.filter((d) => d.file === sinkFile)
-        const sinkNear = sinkDiags.some((d) =>
-          nearLine(d.line, c.sink.line, SINK_LINE_TOLERANCE)
+        const resolved = resolveSinkFile(
+          c.sink.file,
+          allFiles.map((f) => f.rel)
         )
-        const sinkExact = sinkDiags.some((d) => d.line === c.sink.line)
-        const mappedNear = sinkDiags.some(
-          (d) =>
-            c.rules.includes(d.ruleId) &&
-            nearLine(d.line, c.sink.line, SINK_LINE_TOLERANCE)
-        )
-        const mappedFile = sinkDiags.some((d) => c.rules.includes(d.ruleId))
-        if (sinkNear) byClass[c.className].sinkNearHits++
-        if (sinkExact) byClass[c.className].sinkExactHits++
-        if (mappedNear) byClass[c.className].mappedRuleNearHits++
-        if (mappedFile) byClass[c.className].mappedRuleFileHits++
-        if (mappedNear || sinkNear) status = mappedNear ? 'hit-mapped' : 'hit-location'
+        if (!resolved) {
+          // sink 路径与发布包布局不一致（元数据问题），不计入扫描分母
+          status = 'sink-file-missing'
+          stats.sinkMissing++
+        } else {
+          sinkFile = resolved.file
+          if (!resolved.exact) {
+            resolvedSinkFile = resolved.file
+            stats.sinkPathRemapped++
+          }
+          const scannable: WalkFile[] = []
+          for (const f of allFiles) {
+            const ext = path.extname(f.rel).toLowerCase()
+            if (BENCH_SCAN_EXTS.has(ext)) {
+              scannable.push(f)
+            } else if (
+              ext === '' &&
+              isScannableFile(f.rel, await readHead(f.abs))
+            ) {
+              scannable.push(f)
+            }
+          }
+          if (scannable.length === 0) {
+            status = 'no-files'
+            stats.noFiles++
+          } else {
+            stats.scanned++
+            const pkgKey = `${c.pkg}@${c.version}`
+            let scanPromise = pkgScanCache.get(pkgKey)
+            if (!scanPromise) {
+              scanPromise = scanRootFiles(scannable, pkgRoot)
+              pkgScanCache.set(pkgKey, scanPromise)
+            }
+            diags = await scanPromise
+            const sinkDiags = diags.filter((d) => d.file === sinkFile)
+            const near = sinkDiags.some((d) =>
+              nearLine(d.line, c.sink.line, SINK_LINE_TOLERANCE)
+            )
+            const exact = sinkDiags.some((d) => d.line === c.sink.line)
+            const mappedNear = sinkDiags.some(
+              (d) =>
+                c.rules.includes(d.ruleId) &&
+                nearLine(d.line, c.sink.line, SINK_LINE_TOLERANCE)
+            )
+            const mappedFile = sinkDiags.some((d) =>
+              c.rules.includes(d.ruleId)
+            )
+            if (near) stats.sinkNearHits++
+            if (exact) stats.sinkExactHits++
+            if (mappedNear) stats.mappedRuleNearHits++
+            if (mappedFile) stats.mappedRuleFileHits++
+            if (mappedNear) status = 'hit-mapped'
+            else if (near) {
+              // 同位置只有无关 lint 噪音：不算命中
+              status = 'noise-only'
+              stats.noiseOnlyHits++
+            } else {
+              status = 'miss'
+              stats.miss++
+            }
+          }
+        }
       }
     } catch (e) {
       status = 'unavailable'
       reason = e instanceof Error ? e.message : String(e)
-      byClass[c.className].unavailable++
+      stats.unavailable++
     }
     caseReports.push({
       id: c.id,
@@ -398,39 +523,39 @@ async function runSecBench(limit: number): Promise<{
       package: c.pkg,
       version: c.version,
       sink: c.sink,
+      ...(resolvedSinkFile ? { resolvedSinkFile } : {}),
       mappedRules: c.rules,
       status,
       ...(reason ? { reason } : {}),
       diagnosticCount: diags.length,
       relevant: diags
-        .filter((d) => d.file === c.sink.file || c.rules.includes(d.ruleId))
+        .filter(
+          (d) =>
+            (sinkFile && d.file === sinkFile) ||
+            c.rules.includes(d.ruleId)
+        )
         .slice(0, 8)
     })
   }
-  const total = Object.values(byClass).reduce(
-    (acc, s) => ({
-      available: acc.available + s.available,
-      selected: acc.selected + s.selected,
-      scanned: acc.scanned + s.scanned,
-      sinkNearHits: acc.sinkNearHits + s.sinkNearHits,
-      sinkExactHits: acc.sinkExactHits + s.sinkExactHits,
-      mappedRuleNearHits: acc.mappedRuleNearHits + s.mappedRuleNearHits,
-      mappedRuleFileHits: acc.mappedRuleFileHits + s.mappedRuleFileHits,
-      unavailable: acc.unavailable + s.unavailable,
-      noFiles: acc.noFiles + s.noFiles
-    }),
-    {
-      available: 0,
-      selected: 0,
-      scanned: 0,
-      sinkNearHits: 0,
-      sinkExactHits: 0,
-      mappedRuleNearHits: 0,
-      mappedRuleFileHits: 0,
-      unavailable: 0,
-      noFiles: 0
-    }
-  )
+  const keys: (keyof SecBenchStats)[] = [
+    'available',
+    'selected',
+    'scanned',
+    'sinkNearHits',
+    'sinkExactHits',
+    'mappedRuleNearHits',
+    'mappedRuleFileHits',
+    'noiseOnlyHits',
+    'miss',
+    'sinkMissing',
+    'sinkPathRemapped',
+    'unavailable',
+    'noFiles'
+  ]
+  const total = emptySecBenchStats()
+  for (const s of Object.values(byClass)) {
+    for (const k of keys) total[k] += s[k]
+  }
   return {
     report: {
       suite: 'secbench',
@@ -460,6 +585,36 @@ interface OssfCase {
   sampleGroup: string
 }
 
+interface OssfBucket {
+  selected: number
+  preScanned: number
+  preMappedScanned: number
+  preMappedNearHits: number
+  preNoiseOnlyHits: number
+  preUnavailable: number
+  preUnsupported: number
+  postScanned: number
+  postSkippedUnchanged: number
+  postMappedNearHits: number
+  postNoiseNearHits: number
+}
+
+function emptyOssfBucket(): OssfBucket {
+  return {
+    selected: 0,
+    preScanned: 0,
+    preMappedScanned: 0,
+    preMappedNearHits: 0,
+    preNoiseOnlyHits: 0,
+    preUnavailable: 0,
+    preUnsupported: 0,
+    postScanned: 0,
+    postSkippedUnchanged: 0,
+    postMappedNearHits: 0,
+    postNoiseNearHits: 0
+  }
+}
+
 async function fetchRawFile(
   c: OssfCase,
   commit: string,
@@ -475,6 +630,10 @@ async function fetchRawFile(
   await mkdir(path.dirname(dest), { recursive: true })
   await writeFile(dest, text)
   return dest
+}
+
+function normalizeNewlines(text: string): string {
+  return text.replace(/\r\n/g, '\n')
 }
 
 async function runOssf(limit: number): Promise<{
@@ -540,38 +699,27 @@ async function runOssf(limit: number): Promise<{
   const totals = {
     available: cases.length,
     selected: selected.length,
+    mappedCases: cases.filter((c) => c.rules.length > 0).length,
+    unmappedCases: cases.filter((c) => c.rules.length === 0).length,
     preScanned: 0,
+    preMappedScanned: 0,
     preSinkNearHits: 0,
     preMappedNearHits: 0,
     preMappedFileHits: 0,
+    preNoiseOnlyHits: 0,
+    preUnmapped: 0,
     preUnavailable: 0,
     preUnsupported: 0,
     postScanned: 0,
-    postNearHits: 0,
-    postMappedNearHits: 0
+    postSkippedUnchanged: 0,
+    postSkippedUnmapped: 0,
+    postUnavailable: 0,
+    postMappedNearHits: 0,
+    postNoiseNearHits: 0
   }
-  const byGroup: Record<
-    string,
-    {
-      selected: number
-      preScanned: number
-      preSinkNearHits: number
-      preMappedNearHits: number
-      preUnavailable: number
-      postScanned: number
-      postNearHits: number
-    }
-  > = {}
+  const byGroup: Record<string, OssfBucket> = {}
   for (const c of selected) {
-    byGroup[c.group] ??= {
-      selected: 0,
-      preScanned: 0,
-      preSinkNearHits: 0,
-      preMappedNearHits: 0,
-      preUnavailable: 0,
-      postScanned: 0,
-      postNearHits: 0
-    }
+    byGroup[c.group] ??= emptyOssfBucket()
     const bucket = byGroup[c.group]
     bucket.selected++
     const cacheKey = safeCacheName(c.cve)
@@ -579,79 +727,142 @@ async function runOssf(limit: number): Promise<{
     let preDiags: DiagnosticLite[] = []
     let status = 'miss'
     let reason: string | undefined
-    const ext = path.extname(c.file).toLowerCase()
-    if (!SCAN_EXTS.has(ext)) {
+    let preText: string | null = null
+    let preUnavailable = false
+    const preExt = path.extname(c.file).toLowerCase()
+    if (preExt !== '' && !BENCH_SCAN_EXTS.has(preExt)) {
       status = 'unsupported'
       totals.preUnsupported++
+      bucket.preUnsupported++
     } else {
       try {
-        await fetchRawFile(c, c.preCommit, preRoot)
-        const target = path.join(preRoot, c.file)
-        const raw = await scanFiles([target])
-        preDiags = rebaseDiagnostics(raw, preRoot)
-        totals.preScanned++
-        bucket.preScanned++
-        const sinkDiags = preDiags.filter((d) => d.file === c.file)
-        const near = sinkDiags.some((d) =>
-          nearLine(d.line, c.line, SINK_LINE_TOLERANCE)
-        )
-        const mappedNear = sinkDiags.some(
-          (d) =>
-            c.rules.includes(d.ruleId) &&
+        const target = await fetchRawFile(c, c.preCommit, preRoot)
+        const text = await readFile(target, 'utf8')
+        if (
+          preExt === '' &&
+          !isScannableFile(c.file, text)
+        ) {
+          status = 'unsupported'
+          totals.preUnsupported++
+          bucket.preUnsupported++
+        } else {
+          preText = text
+          preDiags = await scanRootFiles(
+            [{ abs: target, rel: c.file }],
+            preRoot
+          )
+          totals.preScanned++
+          bucket.preScanned++
+          const sinkDiags = preDiags.filter((d) => d.file === c.file)
+          const near = sinkDiags.some((d) =>
             nearLine(d.line, c.line, SINK_LINE_TOLERANCE)
-        )
-        const mappedFile = sinkDiags.some((d) => c.rules.includes(d.ruleId))
-        if (near) {
-          totals.preSinkNearHits++
-          bucket.preSinkNearHits++
+          )
+          const mappedNear = sinkDiags.some(
+            (d) =>
+              c.rules.includes(d.ruleId) &&
+              nearLine(d.line, c.line, SINK_LINE_TOLERANCE)
+          )
+          const mappedFile = sinkDiags.some((d) => c.rules.includes(d.ruleId))
+          if (near) totals.preSinkNearHits++
+          if (mappedFile) totals.preMappedFileHits++
+          if (c.rules.length === 0) {
+            totals.preUnmapped++
+            status = 'unmapped'
+          } else {
+            totals.preMappedScanned++
+            bucket.preMappedScanned++
+            if (mappedNear) {
+              totals.preMappedNearHits++
+              bucket.preMappedNearHits++
+              status = 'hit-mapped'
+            } else if (near) {
+              totals.preNoiseOnlyHits++
+              bucket.preNoiseOnlyHits++
+              status = 'noise-only'
+            } else {
+              status = 'miss'
+            }
+          }
         }
-        if (mappedNear) {
-          totals.preMappedNearHits++
-          bucket.preMappedNearHits++
-        }
-        if (mappedFile) totals.preMappedFileHits++
-        if (mappedNear || near) status = mappedNear ? 'hit-mapped' : 'hit-location'
       } catch (e) {
         status = 'unavailable'
         reason = e instanceof Error ? e.message : String(e)
         totals.preUnavailable++
         bucket.preUnavailable++
+        preUnavailable = true
       }
     }
     let postReport: Record<string, unknown> | undefined
     if (c.postCommit) {
-      const postRoot = path.join(CACHE_ROOT, 'ossf-post', cacheKey)
-      try {
-        await fetchRawFile(c, c.postCommit, postRoot)
-        const target = path.join(postRoot, c.file)
-        const raw = await scanFiles([target])
-        const postDiags = rebaseDiagnostics(raw, postRoot)
-        totals.postScanned++
-        bucket.postScanned++
-        const sinkDiags = postDiags.filter((d) => d.file === c.file)
-        const near = sinkDiags.some((d) =>
-          nearLine(d.line, c.line, SINK_LINE_TOLERANCE)
-        )
-        const mappedNear = sinkDiags.some(
-          (d) =>
-            c.rules.includes(d.ruleId) &&
-            nearLine(d.line, c.line, SINK_LINE_TOLERANCE)
-        )
-        if (near) {
-          totals.postNearHits++
-          bucket.postNearHits++
-        }
-        if (mappedNear) totals.postMappedNearHits++
-        postReport = {
-          scanned: true,
-          nearHit: near,
-          mappedNearHit: mappedNear,
-          diagnosticCount: postDiags.length
-        }
-      } catch (e) {
-        postReport = {
-          scanned: false,
-          error: e instanceof Error ? e.message : String(e)
+      if (c.rules.length === 0) {
+        totals.postSkippedUnmapped++
+        postReport = { scanned: false, skipped: 'unmapped' }
+      } else if (preUnavailable || preText === null) {
+        postReport = { scanned: false, skipped: 'pre-unavailable' }
+      } else {
+        const postRoot = path.join(CACHE_ROOT, 'ossf-post', cacheKey)
+        try {
+          const postTarget = await fetchRawFile(c, c.postCommit, postRoot)
+          const postText = await readFile(postTarget, 'utf8')
+          if (
+            normalizeNewlines(postText) === normalizeNewlines(preText)
+          ) {
+            // 修复 commit 未改动目标文件：无效探针，不计入修复后命中
+            totals.postSkippedUnchanged++
+            bucket.postSkippedUnchanged++
+            postReport = {
+              scanned: false,
+              skipped: 'unchanged',
+              changed: false
+            }
+          } else {
+            const postDiags = await scanRootFiles(
+              [{ abs: postTarget, rel: c.file }],
+              postRoot
+            )
+            totals.postScanned++
+            bucket.postScanned++
+            const lineMap = mapLinesThroughDiff(preText, postText)
+            const mappedLine = lineMap.map[c.line] ?? 0
+            let mappedNear = false
+            let noiseNear = false
+            if (mappedLine > 0) {
+              const sinkDiags = postDiags.filter((d) => d.file === c.file)
+              mappedNear = sinkDiags.some(
+                (d) =>
+                  c.rules.includes(d.ruleId) &&
+                  nearLine(d.line, mappedLine, SINK_LINE_TOLERANCE)
+              )
+              noiseNear =
+                !mappedNear &&
+                sinkDiags.some((d) =>
+                  nearLine(d.line, mappedLine, SINK_LINE_TOLERANCE)
+                )
+              if (mappedNear) {
+                totals.postMappedNearHits++
+                bucket.postMappedNearHits++
+              }
+              if (noiseNear) {
+                totals.postNoiseNearHits++
+                bucket.postNoiseNearHits++
+              }
+            }
+            postReport = {
+              scanned: true,
+              changed: true,
+              mappedLine,
+              lineShift: mappedLine > 0 ? mappedLine - c.line : 0,
+              mappedNearHit: mappedNear,
+              noiseNearHit: noiseNear,
+              diagnosticCount: postDiags.length
+            }
+          }
+        } catch (e) {
+          totals.postUnavailable++
+          postReport = {
+            scanned: false,
+            error: e instanceof Error ? e.message : String(e)
+          }
         }
       }
     }
@@ -713,13 +924,19 @@ async function runBugjs(limit: number): Promise<{
     }
   }
   const selected = stratifiedSample(bugs, limit, (b) => b.project)
-  const files: string[] = []
+  const filesByAbs = new Map<string, WalkFile>()
   for (const bug of selected) {
-    files.push(...(await listScanFiles(bug.dir)))
+    for (const f of await listScannableFiles(bug.dir)) {
+      filesByAbs.set(f.abs, {
+        abs: f.abs,
+        rel: path.relative(suiteRoot, f.abs).split(path.sep).join('/')
+      })
+    }
   }
-  const uniqueFiles = [...new Set(files)].sort()
-  const diags = await scanFiles(uniqueFiles)
-  const relDiags = rebaseDiagnostics(diags, suiteRoot)
+  const uniqueFiles = [...filesByAbs.values()].sort((a, b) =>
+    a.rel.localeCompare(b.rel)
+  )
+  const relDiags = await scanRootFiles(uniqueFiles, suiteRoot)
   const byProject = countBy(relDiags, (d) => d.file.split('/')[0] ?? 'unknown')
   return {
     report: {
@@ -752,13 +969,20 @@ async function runFixtureSuite(
     suite === 'codeql-js'
       ? [path.join(suiteRoot, 'javascript', 'ql', 'test')]
       : [path.join(suiteRoot, 'javascript'), path.join(suiteRoot, 'typescript')]
-  const files: string[] = []
+  const filesByAbs = new Map<string, WalkFile>()
   for (const rootAbs of roots) {
-    if (existsSync(rootAbs)) files.push(...(await listScanFiles(rootAbs)))
+    if (!existsSync(rootAbs)) continue
+    for (const f of await listScannableFiles(rootAbs)) {
+      filesByAbs.set(f.abs, {
+        abs: f.abs,
+        rel: path.relative(suiteRoot, f.abs).split(path.sep).join('/')
+      })
+    }
   }
-  const uniqueFiles = [...new Set(files)].sort()
-  const diags = await scanFiles(uniqueFiles)
-  const relDiags = rebaseDiagnostics(diags, suiteRoot)
+  const uniqueFiles = [...filesByAbs.values()].sort((a, b) =>
+    a.rel.localeCompare(b.rel)
+  )
+  const relDiags = await scanRootFiles(uniqueFiles, suiteRoot)
   return {
     report: {
       suite,
@@ -831,21 +1055,30 @@ function summarize(report: BaseReport & Record<string, unknown>): string {
       scanned: number
       sinkNearHits: number
       mappedRuleNearHits: number
+      noiseOnlyHits: number
+      miss: number
+      sinkMissing: number
       unavailable: number
+      noFiles: number
     }
-    return `selected=${t.selected} scanned=${t.scanned} sinkNearHits=${t.sinkNearHits} mappedRuleNearHits=${t.mappedRuleNearHits} unavailable=${t.unavailable}`
+    return `selected=${t.selected} scanned=${t.scanned} mappedRuleNearHits=${t.mappedRuleNearHits} noiseOnly=${t.noiseOnlyHits} miss=${t.miss} sinkMissing=${t.sinkMissing} unavailable=${t.unavailable} noFiles=${t.noFiles}`
   }
   if (report.suite === 'ossf-cve') {
     const t = report.totals as {
       selected: number
       preScanned: number
-      preSinkNearHits: number
+      preMappedScanned: number
       preMappedNearHits: number
+      preNoiseOnlyHits: number
+      preUnmapped: number
       preUnavailable: number
+      preUnsupported: number
       postScanned: number
-      postNearHits: number
+      postSkippedUnchanged: number
+      postMappedNearHits: number
+      postNoiseNearHits: number
     }
-    return `selected=${t.selected} preScanned=${t.preScanned} preSinkNearHits=${t.preSinkNearHits} preMappedNearHits=${t.preMappedNearHits} preUnavailable=${t.preUnavailable} postScanned=${t.postScanned} postNearHits=${t.postNearHits}`
+    return `selected=${t.selected} preScanned=${t.preScanned} preMappedScanned=${t.preMappedScanned} preMappedNearHits=${t.preMappedNearHits} preNoiseOnly=${t.preNoiseOnlyHits} preUnmapped=${t.preUnmapped} preUnavailable=${t.preUnavailable} preUnsupported=${t.preUnsupported} postScanned=${t.postScanned} postSkippedUnchanged=${t.postSkippedUnchanged} postMappedNearHits=${t.postMappedNearHits} postNoiseNearHits=${t.postNoiseNearHits}`
   }
   if (report.suite === 'bugjs') {
     return `bugs=${report.selectedBugs}/${report.availableBugs} files=${report.filesInput} diagnostics=${report.diagnostics} parseErrors=${report.parseErrors}`

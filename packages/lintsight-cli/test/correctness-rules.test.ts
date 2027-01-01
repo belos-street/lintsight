@@ -60,7 +60,13 @@ describe('P0 正确性规则契约', () => {
         expect: [{ line: 5, column: 5 }]
       },
       { file: 'fixtures/ts/no-swallowed-promise-error.good-1.ts', expect: [] },
-      { file: 'fixtures/ts/no-swallowed-promise-error.good-2.ts', expect: [] }
+      { file: 'fixtures/ts/no-swallowed-promise-error.good-2.ts', expect: [] },
+      // BugsJS 误报反哺：恢复分支/注释忽略/赋值回退/日志处理/空块（归 no-empty-catch）
+      { file: 'fixtures/ts/no-swallowed-promise-error.good-3.ts', expect: [] },
+      { file: 'fixtures/ts/no-swallowed-promise-error.good-4.ts', expect: [] },
+      { file: 'fixtures/ts/no-swallowed-promise-error.good-5.ts', expect: [] },
+      { file: 'fixtures/ts/no-swallowed-promise-error.good-6.ts', expect: [] },
+      { file: 'fixtures/ts/no-swallowed-promise-error.good-7.ts', expect: [] }
     ]
     const { tester, results } = await runCases(
       'lintsight/no-swallowed-promise-error',

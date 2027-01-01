@@ -10,7 +10,7 @@
 
 - **双引擎，一份报告**：oxlint 内置规则面（865+）+ 自有规则 38 条（JS 轨道 27 + 引擎轨道 11），合并层按指纹去重、按 `supersedes` 消解同位置双报。
 - **污点分析带证据链**：引擎 taint 规则输出 `source → propagation → [sanitizer] → sink` 的 pathEvents 证据链，供消费方（平台/人工）研判与复核。
-- **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；10 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost / jotai / pinia / vant / nest）+ React/JSX 样本 2 文件（当前语料基线 9132 文件 / 4493 诊断）作为语料库基线，诊断面漂移即评审信号；外部安全/规则测试集（SecBench.js / OpenSSF CVE / BugsJS / CodeQL / Semgrep）独立于 PR CI 按需运行；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
+- **误报治理是工程纪律**：每条规则强制 `falsePositives` 自证；10 个真实仓库（zod / dayjs / express / juice-shop / nodegoat / ghost / jotai / pinia / vant / nest）+ React/JSX 样本 2 文件（当前语料基线 9132 文件 / 4191 诊断）作为语料库基线，诊断面漂移即评审信号；外部安全/规则测试集（SecBench.js / OpenSSF CVE / BugsJS / CodeQL / Semgrep）独立于 PR CI 按需运行；OWASP juice-shop 官方挑战清单逐挑战召回对照制度化。
 - **fail-open**：引擎二进制缺失或崩溃 → 自动降级纯 M1 扫描，绝不阻塞业务流水线。
 - **配置发现**：优先 `lintsight.config.json`；缺失时回退到项目根 `.oxlintrc.json` / `oxlint.json`（自有规则不启用；需要完整规则面请迁移动配置或添加 `lintsight.config.json`）。
 - **Vue 模板降噪**：`.vue` 虚拟块仍只分析 script，但会识别 `<template>` 中引用的标识符/短横线组件标签，不再误报模板使用的导入/变量为 `no-unused-vars`，并豁免脚本仅含注释的 `no-empty-file`。
@@ -154,7 +154,7 @@ json 报告（`--format json` 默认输出）节选：
 | -------------------------- | ------------------------------------ |
 | no-empty-catch             | catch 块不得为空（支持注释占位豁免选项）              |
 | no-empty-promise-catch     | `.catch(() => {})` 空处理               |
-| no-swallowed-promise-error | 捕获的 error 未引用也未重抛                    |
+| no-swallowed-promise-error | 捕获的 error 未引用且无任何处理动作（恢复/日志/注释豁免） |
 | no-floating-promise        | promise 未 await / 未显式标注              |
 | no-async-array-method      | 异步函数传入 `forEach`/`map` 等同步数组方法       |
 | no-async-constructor-call  | 构造函数内调用未等待的 async 方法                 |
@@ -171,13 +171,13 @@ json 报告（`--format json` 默认输出）节选：
 | no-hardcoded-credentials      | 硬编码凭证（key/value 启发式 + 熵）                         |
 | no-sensitive-storage          | 敏感数据落 localStorage / cookie 等                    |
 | no-sql-concat                 | SQL 语句字符串拼接                                      |
-| no-child-process-nonliteral   | 子进程命令非字面量（taint 版接管见引擎轨道）                        |
-| no-non-literal-fs-filename    | fs 文件名非字面量（taint 版接管见引擎轨道）                       |
+| no-child-process-nonliteral   | 子进程命令非字面量（CJS 别名；shell:true 的 spawn/execFile；taint 版接管见引擎轨道） |
+| no-non-literal-fs-filename    | fs 文件名非字面量（含 createReadStream 等；安全路径变量/私有 helper 参数豁免） |
 | no-non-literal-require        | 动态 require/import 装载任意模块                         |
-| no-prototype-pollution-syntax | 字面量 `__proto__`/`constructor` 键合并                |
+| no-prototype-pollution-syntax | 计算键/成员写入 `__proto__`/`constructor.prototype`（静态原型继承豁免） |
 | no-innerhtml-assignment       | innerHTML 赋值                                     |
 | no-unsafe-trust-bypass        | Angular `bypassSecurityTrust*` 绑定非字面量（绕过 XSS 防护） |
-| no-unsafe-regex               | 用户输入直接进 RegExp（ReDoS 面）                          |
+| no-unsafe-regex               | 嵌套量词/重叠分支（ReDoS 面；互斥前缀分组豁免）                  |
 | no-math-random-secret         | `Math.random` 用于凭证/令牌                            |
 | no-weak-hash                  | MD5/SHA1 弱哈希                                     |
 | no-insecure-cookie            | cookie 未设 HttpOnly/Secure                        |
@@ -189,7 +189,7 @@ json 报告（`--format json` 默认输出）节选：
 
 | 规则                           | 检测层    | 说明                                  |
 | ---------------------------- | ------ | ----------------------------------- |
-| no-eval                      | syntax | `eval()` 动态代码执行（CWE-95）             |
+| no-eval                      | syntax | `eval()` / `Function()` / `new Function()` 动态代码执行（CWE-95） |
 | no-path-traversal            | taint  | 外部可控文件名未消毒抵达 fs 读写（CWE-22）          |
 | no-command-injection         | taint  | 外部可控输入抵达 shell 执行（CWE-78）           |
 | no-ssrf                      | taint  | 外部可控 URL 抵达服务端出站请求（CWE-918）         |

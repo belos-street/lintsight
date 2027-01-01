@@ -1,9 +1,8 @@
-// @ts-nocheck invalid-3：多语句均未引用错误参数
+// @ts-nocheck invalid-3：catch 体内仅局部 let 声明，无任何处理动作
 export function track(raw: string) {
   try {
     JSON.parse(raw)
   } catch (error) {
-    stats.increment('parse_error')
-    return undefined
+    let pending
   }
 }

@@ -1,12 +1,12 @@
 {
   "contractVersion": "5",
-  "files": 148,
+  "files": 174,
   "summary": {
-    "error": 72,
-    "warning": 38,
+    "error": 87,
+    "warning": 43,
     "info": 0,
-    "newError": 72,
-    "newWarning": 38,
+    "newError": 87,
+    "newWarning": 43,
     "baselineSuppressed": 0
   },
   "diagnostics": [
@@ -352,6 +352,91 @@
     },
     {
       "contractVersion": "5",
+      "ruleId": "lintsight/no-child-process-nonliteral",
+      "severity": "error",
+      "message": "child_process command is not a string literal: user-controlled input can enable command injection. (no-child-process-nonliteral)",
+      "file": "fixtures/ts/no-child-process-nonliteral.bad-4.ts",
+      "span": {
+        "offset": 172,
+        "length": 12,
+        "line": 5,
+        "column": 10
+      },
+      "fingerprint": "691ac8e318806cad8d6ff2a5775f352527a36aa1c76fb4b15d25e0c3e7fc4d0a",
+      "fingerprintV2": "573f7c80f577eee89f8c446a9cd74c4541300127523c7db7856e4c498d4a8881",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-child-process-nonliteral",
+      "severity": "error",
+      "message": "child_process command is not a string literal: user-controlled input can enable command injection. (no-child-process-nonliteral)",
+      "file": "fixtures/ts/no-child-process-nonliteral.bad-5.ts",
+      "span": {
+        "offset": 198,
+        "length": 13,
+        "line": 5,
+        "column": 10
+      },
+      "fingerprint": "b3278d41ad820d4795a43eed45baabf84d61f418ce4d04dff3a5b2204531f2c1",
+      "fingerprintV2": "91683c4c0fb4dc08598fd418bc7dd2e7ccd77bc081e53e5a1814943823109b82",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-child-process-nonliteral",
+      "severity": "error",
+      "message": "child_process command is not a string literal: user-controlled input can enable command injection. (no-child-process-nonliteral)",
+      "file": "fixtures/ts/no-child-process-nonliteral.bad-6.ts",
+      "span": {
+        "offset": 196,
+        "length": 12,
+        "line": 5,
+        "column": 10
+      },
+      "fingerprint": "59ee08af08baddf9e02181d30e191db934bf570d55df1f5690b38cb74d200bb0",
+      "fingerprintV2": "3b3ee23e48f0c10a8523036fafb4aefe7ae656abe471bbfc12c7373fad36fdc6",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-child-process-nonliteral",
+      "severity": "error",
+      "message": "child_process command is not a string literal: user-controlled input can enable command injection. (no-child-process-nonliteral)",
+      "file": "fixtures/ts/no-child-process-nonliteral.bad-7.ts",
+      "span": {
+        "offset": 164,
+        "length": 34,
+        "line": 5,
+        "column": 10
+      },
+      "fingerprint": "16f3820a4f32d9fb86dfa8e24f25c14aca3cdee141860f81e523efaa6baf585b",
+      "fingerprintV2": "3d4c1eb8009671d8453fd4d455b6495e0b1aa08746968c654b840974da1f3a8f",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-child-process-nonliteral",
+      "severity": "error",
+      "message": "child_process command is not a string literal: user-controlled input can enable command injection. (no-child-process-nonliteral)",
+      "file": "fixtures/ts/no-child-process-nonliteral.bad-8.ts",
+      "span": {
+        "offset": 167,
+        "length": 37,
+        "line": 5,
+        "column": 10
+      },
+      "fingerprint": "4858222e5153d2dc78b566fbbafbd466ac0370da5364f36cabdf0bf94ff19106",
+      "fingerprintV2": "7f3cb60e8e8d491962de68f3a1e9cb25921d1b3b293497fbcfa921823d3ef268",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
       "ruleId": "lintsight/no-closure-loop-var",
       "severity": "error",
       "message": "Variable declared with \"var\" inside a loop is captured by a closure: all closures share one binding. Use \"let\" instead. (no-closure-loop-var)",
@@ -488,23 +573,6 @@
     },
     {
       "contractVersion": "5",
-      "ruleId": "lintsight/no-swallowed-promise-error",
-      "severity": "error",
-      "message": "Caught error \"e\" is neither referenced nor rethrown: the failure is silently swallowed. (no-swallowed-promise-error)",
-      "file": "fixtures/ts/no-empty-catch.bad-2.ts",
-      "span": {
-        "offset": 148,
-        "length": 15,
-        "line": 5,
-        "column": 5
-      },
-      "fingerprint": "1d795cae523f979f09932777ae612ea575e0f67a0f883b979a038cba373b6181",
-      "fingerprintV2": "172526ac03c6dbc76ce26342b0116cc30fd409fe4e05699bdac1b9227745380d",
-      "fingerprintVersion": "2",
-      "owner": "lintsight-js"
-    },
-    {
-      "contractVersion": "5",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Catch parameter 'e' is caught but never used.",
@@ -551,23 +619,6 @@
       },
       "fingerprint": "7281e5e84c8613e5cabe11404fe26bafec0e961f7263ac6a2589bdd55292ba44",
       "fingerprintV2": "71fd4b6054125ace1736ad03f45daf45c3b91a2721451adcba0c89aa0def01d5",
-      "fingerprintVersion": "2",
-      "owner": "lintsight-js"
-    },
-    {
-      "contractVersion": "5",
-      "ruleId": "lintsight/no-swallowed-promise-error",
-      "severity": "error",
-      "message": "Caught error \"e\" is neither referenced nor rethrown: the failure is silently swallowed. (no-swallowed-promise-error)",
-      "file": "fixtures/ts/no-empty-catch.bad-3.ts",
-      "span": {
-        "offset": 266,
-        "length": 15,
-        "line": 10,
-        "column": 5
-      },
-      "fingerprint": "25dbf016ef2ee7970abd576d7788cdb2d89326898eeac1df727e002fe5eaca5a",
-      "fingerprintV2": "aa89da34b67b97419c69d4bc1407a46b738dee4cf064f08f6b4e4149baf65e3b",
       "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },
@@ -1083,6 +1134,57 @@
     },
     {
       "contractVersion": "5",
+      "ruleId": "lintsight/no-non-literal-fs-filename",
+      "severity": "warning",
+      "message": "fs path argument is non-literal: validate/normalize against a base directory to prevent path traversal. (no-non-literal-fs-filename)",
+      "file": "fixtures/ts/no-non-literal-fs-filename.bad-5.ts",
+      "span": {
+        "offset": 180,
+        "length": 27,
+        "line": 5,
+        "column": 10
+      },
+      "fingerprint": "9a22150b86f95f7664c93224866bbcb045202e596c46a9abc4a5b1867a05f236",
+      "fingerprintV2": "7b79691b24ff2c000959162a67353ff5e88a720a890f157f3ef6901188edff46",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-non-literal-fs-filename",
+      "severity": "warning",
+      "message": "fs path argument is non-literal: validate/normalize against a base directory to prevent path traversal. (no-non-literal-fs-filename)",
+      "file": "fixtures/ts/no-non-literal-fs-filename.bad-6.ts",
+      "span": {
+        "offset": 150,
+        "length": 33,
+        "line": 5,
+        "column": 10
+      },
+      "fingerprint": "ccc672d3373107895971085375ce0fa93344e907b25a66ad0116a9794afd70d9",
+      "fingerprintV2": "2957476042cbc02ddf957a47da4996cb812d9c15a4e3b96e9e74c5d9ddee0852",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-non-literal-fs-filename",
+      "severity": "warning",
+      "message": "fs path argument is non-literal: validate/normalize against a base directory to prevent path traversal. (no-non-literal-fs-filename)",
+      "file": "fixtures/ts/no-non-literal-fs-filename.bad-7.ts",
+      "span": {
+        "offset": 141,
+        "length": 29,
+        "line": 5,
+        "column": 10
+      },
+      "fingerprint": "a5f25ea7ef5b69f2bee5960ae6e2a3f2ce0f207f99bd3d05cd1ec49448012313",
+      "fingerprintV2": "15aa130ad43ca3952128f5f1156e06419765abe2794f86a71bea77ef0ca6c165",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
       "ruleId": "eslint/no-unused-vars",
       "severity": "error",
       "message": "Function 'readMdFile' is declared but never used.",
@@ -1112,6 +1214,40 @@
       },
       "fingerprint": "042b639c69f8c8d40b647d5d35ff7decbdf3b3f6713e4495d1ef741c26d12606",
       "fingerprintV2": "c35857b57d059b41893d601a3c9b8746094199d9d1acdba935b2428782ba9477",
+      "fingerprintVersion": "2",
+      "owner": "oxlint-native"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "eslint/no-unused-vars",
+      "severity": "error",
+      "message": "Function 'readMdFile' is declared but never used.",
+      "file": "fixtures/ts/no-non-literal-fs-filename.good-4.ts",
+      "span": {
+        "offset": 112,
+        "length": 10,
+        "line": 4,
+        "column": 10
+      },
+      "fingerprint": "1fb0ccb6b19a8cdcfb958c9232aa159c81c28f652887db4b5e286af7a67d7f2b",
+      "fingerprintV2": "dbf45ec62d51cb74df7849e57e9b4db7ca48885eb9d7aa8ce110bf58206c17ff",
+      "fingerprintVersion": "2",
+      "owner": "oxlint-native"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "eslint/no-unused-vars",
+      "severity": "error",
+      "message": "Function 'listPosts' is declared but never used.",
+      "file": "fixtures/ts/no-non-literal-fs-filename.good-4.ts",
+      "span": {
+        "offset": 206,
+        "length": 9,
+        "line": 8,
+        "column": 10
+      },
+      "fingerprint": "cad1b3071d1e743a4cf10b0b0634b4e4b7c3584ac79dbbb9d59e732fd41937d2",
+      "fingerprintV2": "22948c769d26454707b0a8f493137d51b76a20113b4c4f9d9d765da91b5b515c",
       "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
@@ -1412,11 +1548,11 @@
       "file": "fixtures/ts/no-swallowed-promise-error.bad-1.ts",
       "span": {
         "offset": 160,
-        "length": 49,
+        "length": 40,
         "line": 5,
         "column": 5
       },
-      "fingerprint": "4a957f92ad895af9db0933ffc607eaef54161860fc15a59339eb9b870c4351ad",
+      "fingerprint": "251d0ec29930c407ae0f91bd1809a77ff13502cf37718ddea5c06c93267937a5",
       "fingerprintV2": "619c0da2bb693bd6dc76aee3251208ef562c79d4ed052590656b7c7156209569",
       "fingerprintVersion": "2",
       "owner": "lintsight-js"
@@ -1440,17 +1576,34 @@
     },
     {
       "contractVersion": "5",
+      "ruleId": "eslint/no-unused-vars",
+      "severity": "error",
+      "message": "Variable 'ignored' is declared but never used. Unused variables should start with a '_'.",
+      "file": "fixtures/ts/no-swallowed-promise-error.bad-1.ts",
+      "span": {
+        "offset": 182,
+        "length": 7,
+        "line": 6,
+        "column": 11
+      },
+      "fingerprint": "1495a9de87372f0ee887f6589e54d9931fa50a55ecd154158e5ab25e5fc297af",
+      "fingerprintV2": "544e3c6f892135a68ec1937dd5cde3cc2fe1f12dcf7077d4a74c762439f59e93",
+      "fingerprintVersion": "2",
+      "owner": "oxlint-native"
+    },
+    {
+      "contractVersion": "5",
       "ruleId": "lintsight/no-swallowed-promise-error",
       "severity": "error",
       "message": "Caught error \"err\" is neither referenced nor rethrown: the failure is silently swallowed. (no-swallowed-promise-error)",
       "file": "fixtures/ts/no-swallowed-promise-error.bad-2.ts",
       "span": {
-        "offset": 131,
-        "length": 33,
+        "offset": 167,
+        "length": 32,
         "line": 5,
         "column": 5
       },
-      "fingerprint": "fee89e4348bfc9b96f75b5fc584676d5e75c438841fabd62393c876e7735fa52",
+      "fingerprint": "f720ba234c38a99dbb035ae3ba7c3cef9fd2003f82a078708beeeb33cb9e8aa8",
       "fingerprintV2": "552914baba083306ec416a409a56d471725e6f78bbb177e9d7b8215abc0b4d21",
       "fingerprintVersion": "2",
       "owner": "lintsight-js"
@@ -1462,13 +1615,30 @@
       "message": "Catch parameter 'err' is caught but never used.",
       "file": "fixtures/ts/no-swallowed-promise-error.bad-2.ts",
       "span": {
-        "offset": 138,
+        "offset": 174,
         "length": 3,
         "line": 5,
         "column": 12
       },
-      "fingerprint": "15e5f88a807acde437f78e4fbd8c2c9915f601de2c8bc0eabdf663c4c3b0896c",
+      "fingerprint": "e49e22d28676cb8de413e8df5f6824573da8f67660723e1965bb6d1103521990",
       "fingerprintV2": "68c8f233e6cdc415defeb893482feb4eeb0e980092645faeb38aedb61eeac984",
+      "fingerprintVersion": "2",
+      "owner": "oxlint-native"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "eslint/no-unused-expressions",
+      "severity": "error",
+      "message": "Expected expression to be used",
+      "file": "fixtures/ts/no-swallowed-promise-error.bad-2.ts",
+      "span": {
+        "offset": 185,
+        "length": 10,
+        "line": 6,
+        "column": 5
+      },
+      "fingerprint": "2718facfa2913789876e91f4234ce281ea9c59a869433aea00726a921e1823ed",
+      "fingerprintV2": "6f6c0aabb6ad4a5b4573ec509330e6d1edd128eb731c3b79328a293dcabde833",
       "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
@@ -1479,12 +1649,12 @@
       "message": "Caught error \"error\" is neither referenced nor rethrown: the failure is silently swallowed. (no-swallowed-promise-error)",
       "file": "fixtures/ts/no-swallowed-promise-error.bad-3.ts",
       "span": {
-        "offset": 130,
-        "length": 75,
+        "offset": 153,
+        "length": 35,
         "line": 5,
         "column": 5
       },
-      "fingerprint": "c113cd50c80960c137853773e42dda9250e9bf5c351a93498ea1614801311831",
+      "fingerprint": "abdae1f9bd82abbe97bfb7a50b640d78b240aea09d5d535da097d045b2a1be5b",
       "fingerprintV2": "c1d66e5c035d7f9741ca6cb921ae0ec713927d2e489e73795f9bdd0de4bd3aa6",
       "fingerprintVersion": "2",
       "owner": "lintsight-js"
@@ -1496,13 +1666,30 @@
       "message": "Catch parameter 'error' is caught but never used.",
       "file": "fixtures/ts/no-swallowed-promise-error.bad-3.ts",
       "span": {
-        "offset": 137,
+        "offset": 160,
         "length": 5,
         "line": 5,
         "column": 12
       },
-      "fingerprint": "8f7f3960365870d08b94b583018836c074cde6e75cadb2d8392067cbbd9e6ffb",
+      "fingerprint": "abca9ab5cddd2275e91d70528425cd31778eee115873c9b6359bffd275b72934",
       "fingerprintV2": "91db25ad1a0ab1aaa84bc13073c513f13966bb925978da4a1f24b9f5f78c998f",
+      "fingerprintVersion": "2",
+      "owner": "oxlint-native"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "eslint/no-unused-vars",
+      "severity": "error",
+      "message": "Variable 'pending' is declared but never used. Unused variables should start with a '_'.",
+      "file": "fixtures/ts/no-swallowed-promise-error.bad-3.ts",
+      "span": {
+        "offset": 177,
+        "length": 7,
+        "line": 6,
+        "column": 9
+      },
+      "fingerprint": "8d123f1b7bea6aa485ce693c79e4773dda4a0d747136ce4d9d37b70e2208d683",
+      "fingerprintV2": "3275cb9caeaa867f157c16a1fdc432a1259e0d92df58520714c6f98c46e1dd4d",
       "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
@@ -1520,6 +1707,125 @@
       },
       "fingerprint": "4336385cc9d2ad403f6e2407b179c92b54e4d2e999f0c67933535c2f96bcc6c5",
       "fingerprintV2": "496dbd790df759042bf08183d64be457c3cce4f7559f37c756b9d2d8e02193ed",
+      "fingerprintVersion": "2",
+      "owner": "oxlint-native"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "eslint/no-unused-vars",
+      "severity": "error",
+      "message": "Catch parameter 'err' is caught but never used.",
+      "file": "fixtures/ts/no-swallowed-promise-error.good-3.ts",
+      "span": {
+        "offset": 185,
+        "length": 3,
+        "line": 5,
+        "column": 12
+      },
+      "fingerprint": "2b59da3e5a3a86cc4f473a04e7062d63fb8ab79921ccd99067a9cec760542c2c",
+      "fingerprintV2": "93452ef88bb62bb7e901f998c63d02a234cc91479ccba652e9e2dec283963868",
+      "fingerprintVersion": "2",
+      "owner": "oxlint-native"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "eslint/no-unused-vars",
+      "severity": "error",
+      "message": "Catch parameter 'ex' is caught but never used.",
+      "file": "fixtures/ts/no-swallowed-promise-error.good-4.ts",
+      "span": {
+        "offset": 188,
+        "length": 2,
+        "line": 5,
+        "column": 12
+      },
+      "fingerprint": "98cf754fafa1f49a14aadef49f649851efd443a2ac21d70f94e830e4c686ce1f",
+      "fingerprintV2": "1287b2d4734abdc7700056dc82047d6212be1677fc4e124ee23e2f30af7feca9",
+      "fingerprintVersion": "2",
+      "owner": "oxlint-native"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "eslint/no-unused-vars",
+      "severity": "error",
+      "message": "Variable 'fileStats' is assigned a value but never used. Unused variables should start with a '_'.",
+      "file": "fixtures/ts/no-swallowed-promise-error.good-5.ts",
+      "span": {
+        "offset": 102,
+        "length": 9,
+        "line": 2,
+        "column": 5
+      },
+      "fingerprint": "ea8380ec5962becafc9a80d6e86017d8cb2c6b06be5e99222a993fcea7aec485",
+      "fingerprintV2": "cddb91d2e3faf26a66a53faf2290e16f27cc424a42e22bd3441e1bd8b93bc0aa",
+      "fingerprintVersion": "2",
+      "owner": "oxlint-native"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "eslint/no-unused-vars",
+      "severity": "error",
+      "message": "Catch parameter 'ex' is caught but never used.",
+      "file": "fixtures/ts/no-swallowed-promise-error.good-5.ts",
+      "span": {
+        "offset": 214,
+        "length": 2,
+        "line": 6,
+        "column": 12
+      },
+      "fingerprint": "287097f315403df31a7b2761f2b17319f993e54c81493d9a31a0d3a179d9469e",
+      "fingerprintV2": "f0f2279bc8b85118437a9b39310d68e2298dd80fdea5e056329cdc24ee836b68",
+      "fingerprintVersion": "2",
+      "owner": "oxlint-native"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "eslint/no-unused-vars",
+      "severity": "error",
+      "message": "Catch parameter 'e' is caught but never used.",
+      "file": "fixtures/ts/no-swallowed-promise-error.good-6.ts",
+      "span": {
+        "offset": 200,
+        "length": 1,
+        "line": 5,
+        "column": 12
+      },
+      "fingerprint": "a67fd9c024dc7259be8ca845c129e0520ecccd2a482ac50e5206e732652e2c78",
+      "fingerprintV2": "06b7dfa07af473849958f7300a2f70a1c5185e60f94be281a1148769f6bc2fac",
+      "fingerprintVersion": "2",
+      "owner": "oxlint-native"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-empty-catch",
+      "severity": "error",
+      "message": "Unexpected empty catch block. Handle the error or rethrow it. (no-empty-catch)",
+      "file": "fixtures/ts/no-swallowed-promise-error.good-7.ts",
+      "span": {
+        "offset": 166,
+        "length": 12,
+        "line": 5,
+        "column": 5
+      },
+      "fingerprint": "b0a8af6264202ac1da4945125c287ee046b204446248c5e52e7a313f9013135f",
+      "fingerprintV2": "4ab700c08d0ff3a630a4ede184ace603360fb951fe48f6c843a24d6bae382e8b",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "eslint/no-unused-vars",
+      "severity": "error",
+      "message": "Catch parameter 'e' is caught but never used.",
+      "file": "fixtures/ts/no-swallowed-promise-error.good-7.ts",
+      "span": {
+        "offset": 173,
+        "length": 1,
+        "line": 5,
+        "column": 12
+      },
+      "fingerprint": "8f158cd5099b1456ea8da2a53cf5ce2ca3f6f862723554dc5813ef63c4ee174f",
+      "fingerprintV2": "3b50788fbd23de99ac09d0abf3e82888f3b2ca8d26686adfa8662865582c0105",
       "fingerprintVersion": "2",
       "owner": "oxlint-native"
     },
@@ -1656,6 +1962,40 @@
       },
       "fingerprint": "3290429c8c67c0d1c38ac79df4717c44c1847aa0e3e6bc3a8dba12f0508fc365",
       "fingerprintV2": "1d5649f944ef680442aad241c305e937e0acfccf8dd3db62a06cab2230fb71fb",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-unsafe-regex",
+      "severity": "warning",
+      "message": "Regex has a nested quantifier (ReDoS backtracking pattern); constrain the inner group or use a linear alternative. (no-unsafe-regex)",
+      "file": "fixtures/ts/no-unsafe-regex.bad-4.ts",
+      "span": {
+        "offset": 112,
+        "length": 15,
+        "line": 3,
+        "column": 10
+      },
+      "fingerprint": "26b94d1fdcd82c20e851baa86c9483e221ad0394eb03cac79a7d38de2636d4c9",
+      "fingerprintV2": "5ec93d8253dc2e37043af30fcfaa832aefc2250315b3c119626cf3765819a4f5",
+      "fingerprintVersion": "2",
+      "owner": "lintsight-js"
+    },
+    {
+      "contractVersion": "5",
+      "ruleId": "lintsight/no-unsafe-regex",
+      "severity": "warning",
+      "message": "Regex has a nested quantifier (ReDoS backtracking pattern); constrain the inner group or use a linear alternative. (no-unsafe-regex)",
+      "file": "fixtures/ts/no-unsafe-regex.bad-5.ts",
+      "span": {
+        "offset": 127,
+        "length": 10,
+        "line": 3,
+        "column": 10
+      },
+      "fingerprint": "2efd26c5acf77477c737ed8bb34b52d55cb200e024200dc0c375c40d32026a17",
+      "fingerprintV2": "3b6b4bba9d9e2c3a9c479cdd0018999b027a7b071f6cbf304719e111317e644b",
       "fingerprintVersion": "2",
       "owner": "lintsight-js"
     },

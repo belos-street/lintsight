@@ -24,7 +24,8 @@ export default {
         'const bag = new Map()'
       ],
       falsePositives: [
-        '与内置 no-proto 分工：内置管标识符访问（obj.__proto__），本条管字面量/计算键与合并面'
+        '与内置 no-proto 分工：内置管标识符访问（obj.__proto__），本条管字面量/计算键与合并面',
+        '对象字面量 __proto__ 指向静态原型/null（如 __proto__: http.ServerResponse.prototype）仅设定新对象原型，不是污染（Express 30 例误报反哺）'
       ]
     }
   },
@@ -33,13 +34,33 @@ export default {
       context.report({ node, messageId: 'protoKey' })
     }
 
+    // 静态原型表达式（Base.prototype / null）作为对象字面量 __proto__ 值是正常继承写法
+    function isStaticPrototypeValue(value) {
+      if (!value) return false
+      if (value.type === 'Literal' && value.value === null) return true
+      if (value.type === 'MemberExpression') {
+        const prop =
+          value.property?.type === 'Identifier'
+            ? value.property.name
+            : value.property?.value
+        return prop === 'prototype'
+      }
+      return false
+    }
+
     return {
       Property(node) {
         const key = node.key
         const isProtoKey =
           (key?.type === 'Literal' && key.value === '__proto__') ||
           (key?.type === 'Identifier' && key.name === '__proto__')
-        if (isProtoKey && node.kind === 'init') report(node)
+        if (
+          isProtoKey &&
+          node.kind === 'init' &&
+          !isStaticPrototypeValue(node.value)
+        ) {
+          report(node)
+        }
       },
       MemberExpression(node) {
         if (

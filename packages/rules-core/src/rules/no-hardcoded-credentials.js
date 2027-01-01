@@ -41,7 +41,7 @@ export default {
         '值与键名自指（normalize 后相同，如 ACCESS_TOKEN = "access_token"）——值只是键名的机器形式复述，零信息量（T1.19 #3 误报反哺：hono 项目 cookie 名常量）',
         '裸 token 属性承载非凭证语义（语言学词元/设计 token 等）：值不含数字/非字母字符且长度 < 12 时不触发（Lexio 项目 diffTokens 词元误报实证，T1.19 #2）',
         "测试文件（*.test.* / *.spec.* / test(s)/ / __tests__/）默认豁免，options 传 { testFiles: 'report' } 恢复报告",
-        'i18n/locale 文案文件（路径含 locale(s)/i18n/lang/translations 段）整体豁免：tokenTip/回收token 等键是 UI 文案而非凭证（cleancode 项目 7 例误报反哺）'
+        'i18n/locale 文案文件（路径含 locale(s)/i18n/lang/translations 段，或 de-DE.ts/en-US.js 等语言代码文件名）整体豁免：tokenTip/回收token/PASSWORD 等键是 UI 文案而非凭证（cleancode 7 例 / Pencilblue 220 例误报反哺）'
       ]
     }
   },
@@ -55,11 +55,14 @@ export default {
     const testFile = isTestFile(context.filename)
     // create 顶部提前返回：豁免时零 visitor 注册，逐 visitor 判断零成本
     if (testFile && policy === 'exempt') return {}
-    // 本地化文案文件整体豁免：键名命中 token 的文案（tokenTip/回收token 等）不是凭证
+    // 本地化文案文件整体豁免：键名命中 token/password 的文案不是凭证。
+    // 除 locale/i18n 路径段外，也豁免语言代码文件名（de-DE.js / en-US.ts 等 Pencilblue 误报反哺）。
+    const filename = context.filename ?? ''
     if (
       /(?:^|[\\/])(?:locales?|i18n|lang|translations?)(?:[\\/]|$)/i.test(
-        context.filename ?? ''
-      )
+        filename
+      ) ||
+      /(?:^|[\\/])[a-z]{2}[-_][A-Za-z]{2}\.[cm]?[jt]sx?$/i.test(filename)
     ) {
       return {}
     }

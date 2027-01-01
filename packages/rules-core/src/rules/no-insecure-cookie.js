@@ -24,11 +24,27 @@ export default {
         "res.cookie('sid', id, { httpOnly: true, secure: true })"
       ],
       falsePositives: [
-        '非会话类 cookie（统计）可配 allow；非 express 系框架选项面逐步扩展'
+        '非会话类 cookie（统计）可配 allow；非 express 系框架选项面逐步扩展',
+        '仅对 res/response/reply/ctx 等响应对象上的 .cookie(...) 生效：Express clearCookie 内部 this.cookie 与任意 store.cookie 不触发（BugsJS 16 例误报反哺）'
       ]
     }
   },
   create(context) {
+    function isResponseLikeObject(obj) {
+      if (obj?.type === 'ThisExpression') return false
+      const name =
+        obj?.type === 'Identifier'
+          ? obj.name
+          : obj?.type === 'MemberExpression' &&
+              obj.property?.type === 'Identifier'
+            ? obj.property.name
+            : null
+      if (!name) return false
+      return (
+        /^(?:res|response|reply|ctx|context)$/i.test(name) ||
+        /(?:Res|Response)$/.test(name)
+      )
+    }
     return {
       CallExpression(node) {
         const callee = node.callee
@@ -53,8 +69,10 @@ export default {
           }
           return
         }
-        // res.cookie(name, value, options) 形态
+        // res.cookie(name, value, options) 形态：仅响应对象（res/response/reply/...），
+        // 排除 this.cookie（Express clearCookie 内部调用）与其他任意 foo.cookie 方法
         if (callee.property.name === 'cookie') {
+          if (!isResponseLikeObject(callee.object)) return
           const options = node.arguments?.[2]
           if (options?.type !== 'ObjectExpression') {
             context.report({ node, messageId: 'insecureCookie' })

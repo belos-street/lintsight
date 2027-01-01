@@ -255,16 +255,19 @@ var no_swallowed_promise_error_default = {
         'Caught error "{{name}}" is neither referenced nor rethrown: the failure is silently swallowed. (no-swallowed-promise-error)'
     },
     docs: {
-      description: '禁止 catch 到错误后既不引用也不重新抛出',
+      description:
+        '禁止 catch 到错误后无任何处理动作（引用/抛出/恢复分支/日志/注释均视为处理）',
       rationale:
-        '吞错是故障排查的第一障碍；至少应记录、上报或原样/包装抛出。与 no-unused-vars(caughtErrors) 分工：内置只管「未使用变量」，本条语义是「吞错」（未引用且无任何处理动作）。',
+        '吞错是故障排查的第一障碍；至少应记录、上报、回退恢复或原样/包装抛出。与 no-unused-vars(caughtErrors) 分工：内置只管「未使用变量」，本条语义是「吞错」（未引用且无任何处理动作）。',
       badExamples: ['catch (e) { console.error("failed") }'],
       goodExamples: [
         'catch (e) { console.error("failed", e) }',
         'catch (e) { throw e }'
       ],
       falsePositives: [
-        '无 binding 的 catch {} 由 no-empty-catch 覆盖（零语句）或属有意忽略',
+        '无 binding 的 catch {} / 零语句 catch 由 no-empty-catch 覆盖（或属有意忽略）',
+        '显式恢复动作不算吞错：return/break/continue 回退、状态赋值、日志/上报调用（BugsJS 493 例误报反哺）',
+        'catch 内注释说明有意忽略（如 // ignore to parse by fallback）视为已处理',
         '仅记录上下文但确认错误无需处理的场景，可行内 ignore'
       ]
     }
@@ -280,16 +283,30 @@ var no_swallowed_promise_error_default = {
       }
       return false
     }
+    const isControlTransfer = (n) =>
+      n.type === 'ThrowStatement' ||
+      n.type === 'ReturnStatement' ||
+      n.type === 'BreakStatement' ||
+      n.type === 'ContinueStatement'
+    const isRecoveryAction = (n) =>
+      n.type === 'CallExpression' ||
+      n.type === 'AssignmentExpression' ||
+      n.type === 'UpdateExpression'
     return {
       CatchClause(node) {
         if (!node.param || node.param.type !== 'Identifier') return
+        if ((node.body?.body?.length ?? 0) === 0) return
         const name = node.param.name
         const hasReference = walk(
           node.body,
           (n) => n.type === 'Identifier' && n.name === name
         )
-        const hasThrow = walk(node.body, (n) => n.type === 'ThrowStatement')
-        if (!hasReference && !hasThrow) {
+        const hasHandling =
+          hasReference ||
+          walk(node.body, (n) => isControlTransfer(n) || isRecoveryAction(n))
+        const hasComments =
+          (context.sourceCode?.getCommentsInside?.(node) ?? []).length > 0
+        if (!hasHandling && !hasComments) {
           context.report({ node, messageId: 'swallowed', data: { name } })
         }
       }
@@ -871,7 +888,7 @@ var no_hardcoded_credentials_default = {
         '值与键名自指（normalize 后相同，如 ACCESS_TOKEN = "access_token"）——值只是键名的机器形式复述，零信息量（T1.19 #3 误报反哺：hono 项目 cookie 名常量）',
         '裸 token 属性承载非凭证语义（语言学词元/设计 token 等）：值不含数字/非字母字符且长度 < 12 时不触发（Lexio 项目 diffTokens 词元误报实证，T1.19 #2）',
         "测试文件（*.test.* / *.spec.* / test(s)/ / __tests__/）默认豁免，options 传 { testFiles: 'report' } 恢复报告",
-        'i18n/locale 文案文件（路径含 locale(s)/i18n/lang/translations 段）整体豁免：tokenTip/回收token 等键是 UI 文案而非凭证（cleancode 项目 7 例误报反哺）'
+        'i18n/locale 文案文件（路径含 locale(s)/i18n/lang/translations 段，或 de-DE.ts/en-US.js 等语言代码文件名）整体豁免：tokenTip/回收token/PASSWORD 等键是 UI 文案而非凭证（cleancode 7 例 / Pencilblue 220 例误报反哺）'
       ]
     }
   },
@@ -882,10 +899,12 @@ var no_hardcoded_credentials_default = {
     const policy = opts.testFiles ?? 'exempt'
     const testFile = isTestFile(context.filename)
     if (testFile && policy === 'exempt') return {}
+    const filename = context.filename ?? ''
     if (
       /(?:^|[\\/])(?:locales?|i18n|lang|translations?)(?:[\\/]|$)/i.test(
-        context.filename ?? ''
-      )
+        filename
+      ) ||
+      /(?:^|[\\/])[a-z]{2}[-_][A-Za-z]{2}\.[cm]?[jt]sx?$/i.test(filename)
     ) {
       return {}
     }
@@ -969,37 +988,352 @@ var no_unsafe_regex_default = {
         'Regex has a nested quantifier (ReDoS backtracking pattern); constrain the inner group or use a linear alternative. (no-unsafe-regex)'
     },
     docs: {
-      description: '检测正则中的嵌套量词（ReDoS 静态特征）',
+      description: '检测正则中的嵌套量词与重叠分支（ReDoS 静态特征）',
       rationale:
         '量词修饰的分组外层再接量词会造成指数级回溯，恶意输入即可打挂服务（ReDoS）。完整可判定性不存在，本条按静态特征保守报。',
-      badExamples: ['/(a+)+$/', 'new RegExp("(\\\\d+)*\\\\d")'],
-      goodExamples: ['/^[a-z]+\\d{4}$/', 'new RegExp("^\\\\d{4}-\\\\d{2}$")'],
+      badExamples: [
+        '/(a+)+$/',
+        'new RegExp("(\\\\d+)*\\\\d")',
+        'RegExp("(a+)+")'
+      ],
+      goodExamples: [
+        '/^[a-z]+\\d{4}$/',
+        'new RegExp("^\\\\d{4}-\\\\d{2}$")',
+        '/^(?:\\.[a-z][a-z0-9]*)+$/'
+      ],
       falsePositives: [
         '特征法对已被锚定/原子组约束的写法仍会告警，按需行内 ignore',
-        '字符类内的 * / + 是字面量而非量词：[^*]+ / [a-z+]+ 不触发（anzai markdown 误报反哺）'
+        '字符类内的 * / + 是字面量而非量词：[^*]+ / [a-z+]+ 不触发（anzai markdown 误报反哺）',
+        '互斥前缀分隔的重复分组（如 (?:\\.[a-z][a-z0-9]*)+、(?:ab+)+）不构成歧义回溯（CVE-2018-3738 修复后误报反哺）'
       ]
     }
   },
   create(context) {
-    const NESTED = /\((?:[^()\\]|\\.)*[+*]\)\s*[+*{]|\[[^\]\\]*\][+*]\s*[+*{]/
+    const isRegexMeta = (ch) => '^$.*+?()[]{}|\\'.includes(ch)
+    function findClosingParen(s, open) {
+      let depth = 0
+      let inClass = false
+      for (let i = open; i < s.length; i++) {
+        const ch = s[i]
+        if (ch === '\\') {
+          i++
+          continue
+        }
+        if (inClass) {
+          if (ch === ']') inClass = false
+          continue
+        }
+        if (ch === '[') {
+          inClass = true
+          continue
+        }
+        if (ch === '(') depth++
+        else if (ch === ')') {
+          depth--
+          if (depth === 0) return i
+        }
+      }
+      return -1
+    }
+    function stripGroupPrefix(content) {
+      if (
+        content.startsWith('?:') ||
+        content.startsWith('?=') ||
+        content.startsWith('?!')
+      ) {
+        return content.slice(2)
+      }
+      if (content.startsWith('?<=') || content.startsWith('?<!')) {
+        return content.slice(3)
+      }
+      const named = /^\?<[^>]+>/.exec(content)
+      return named ? content.slice(named[0].length) : content
+    }
+    function hasInnerQuantifier(s) {
+      let inClass = false
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i]
+        if (ch === '\\') {
+          i++
+          continue
+        }
+        if (inClass) {
+          if (ch === ']') inClass = false
+          continue
+        }
+        if (ch === '[') {
+          inClass = true
+          continue
+        }
+        if (ch === '*' || ch === '+' || ch === '?') {
+          if (ch === '?') {
+            const prev = i > 0 ? s[i - 1] : ''
+            if (
+              prev === '' ||
+              prev === '(' ||
+              prev === '|' ||
+              prev === '?' ||
+              prev === '*' ||
+              prev === '+'
+            )
+              continue
+          } else if (i > 0 && (s[i - 1] === '?' || s[i - 1] === '*')) {
+            continue
+          }
+          return true
+        }
+        if (ch === '{') {
+          const q = /^\{(\d+)(?:,(\d*))?\}/.exec(s.slice(i))
+          if (q && (q[2] !== undefined || q[1] === undefined)) return true
+        }
+      }
+      return false
+    }
+    function splitTopLevelAlternatives(s) {
+      const parts = []
+      let start = 0
+      let depth = 0
+      let inClass = false
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i]
+        if (ch === '\\') {
+          i++
+          continue
+        }
+        if (inClass) {
+          if (ch === ']') inClass = false
+          continue
+        }
+        if (ch === '[') inClass = true
+        else if (ch === '(') depth++
+        else if (ch === ')') depth--
+        else if (ch === '|' && depth === 0) {
+          parts.push(s.slice(start, i))
+          start = i + 1
+        }
+      }
+      parts.push(s.slice(start))
+      return parts
+    }
+    function hasOverlappingAlternatives(content) {
+      const alts = splitTopLevelAlternatives(content)
+      if (alts.length < 2) return false
+      for (let i = 0; i < alts.length; i++) {
+        for (let j = i + 1; j < alts.length; j++) {
+          const a = alts[i]
+          const b = alts[j]
+          if (!a || !b) continue
+          if (a === b) return true
+          if (a.startsWith(b) || b.startsWith(a)) return true
+        }
+      }
+      return false
+    }
+    function charClassMatches(cls, ch) {
+      let negated = false
+      let i = 0
+      if (cls.startsWith('^')) {
+        negated = true
+        i = 1
+      }
+      let matched = false
+      let uncertain = false
+      const atomAt = (idx) => {
+        if (cls[idx] === '\\') {
+          const esc = cls[idx + 1]
+          if (esc === undefined) return { char: null, next: idx + 1, uncertain }
+          if (
+            esc === 'd' ||
+            esc === 'w' ||
+            esc === 's' ||
+            esc === 'D' ||
+            esc === 'W' ||
+            esc === 'S'
+          ) {
+            let m = false
+            if (esc === 'd') m = /\d/.test(ch)
+            else if (esc === 'w') m = /\w/.test(ch)
+            else if (esc === 's') m = /\s/.test(ch)
+            else if (esc === 'D') m = !/\d/.test(ch)
+            else if (esc === 'W') m = !/\w/.test(ch)
+            else m = !/\s/.test(ch)
+            return {
+              char: m ? null : '\x00NO_MATCH',
+              next: idx + 2,
+              matched: m
+            }
+          }
+          return { char: esc, next: idx + 2 }
+        }
+        return { char: cls[idx], next: idx + 1 }
+      }
+      while (i < cls.length) {
+        const first = atomAt(i)
+        if (!first.uncertain && first.matched) matched = true
+        if (first.next >= cls.length + 1) {
+          uncertain = true
+          break
+        }
+        if (cls[first.next] === '-' && first.next + 1 < cls.length) {
+          const second = atomAt(first.next + 1)
+          if (first.char !== null && second.char !== null) {
+            const lo = first.char
+            const hi = second.char
+            if (ch >= lo && ch <= hi) matched = true
+          } else if (first.matched || second.matched) {
+            matched = true
+          } else {
+            uncertain = true
+          }
+          i = second.next
+        } else {
+          if (first.char === ch) matched = true
+          i = first.next
+        }
+      }
+      if (uncertain && !matched) return true
+      return negated ? !matched : matched
+    }
+    function restCanMatch(rest, ch) {
+      for (let i = 0; i < rest.length; i++) {
+        const cur = rest[i]
+        if (cur === '\\') {
+          const esc = rest[i + 1]
+          if (esc === undefined) return true
+          if (esc === ch) return true
+          if (esc === 'd' && /\d/.test(ch)) return true
+          if (esc === 'w' && /\w/.test(ch)) return true
+          if (esc === 's' && /\s/.test(ch)) return true
+          if (esc === 'D' && !/\d/.test(ch)) return true
+          if (esc === 'W' && !/\w/.test(ch)) return true
+          if (esc === 'S' && !/\s/.test(ch)) return true
+          i++
+          continue
+        }
+        if (cur === '[') {
+          let end = i + 1
+          while (end < rest.length) {
+            if (rest[end] === '\\') end += 2
+            else if (rest[end] === ']') break
+            else end++
+          }
+          const cls = rest.slice(i + 1, end)
+          if (charClassMatches(cls, ch)) return true
+          i = end
+          continue
+        }
+        if (cur === '.') return true
+        if (cur === ch) return true
+      }
+      return false
+    }
+    function hasSafeDelimiter(content) {
+      if (content.startsWith('\\')) {
+        if (content.length >= 2 && !/[A-Za-z0-9]/.test(content[1])) {
+          const ch = content[1]
+          const rest = content.slice(2)
+          if (rest && !/^[*+?{]/.test(rest) && !restCanMatch(rest, ch)) {
+            return true
+          }
+        }
+      } else if (content.length > 0 && !isRegexMeta(content[0])) {
+        const ch = content[0]
+        const rest = content.slice(1)
+        if (rest && !/^[*+?{]/.test(rest) && !restCanMatch(rest, ch)) {
+          return true
+        }
+      }
+      let ch
+      let rest
+      if (content.endsWith('\\') && content.length >= 2) {
+        const prev = content[content.length - 2]
+        if (prev === '\\') return false
+      }
+      if (
+        content.length >= 2 &&
+        content[content.length - 2] === '\\' &&
+        !/[A-Za-z0-9]/.test(content[content.length - 1])
+      ) {
+        ch = content[content.length - 1]
+        rest = content.slice(0, -2)
+      } else if (content.length >= 1) {
+        const last = content[content.length - 1]
+        if (!isRegexMeta(last)) {
+          const before = content[content.length - 2]
+          if (before && /[*+?{]/.test(before)) return false
+          ch = last
+          rest = content.slice(0, -1)
+        }
+      }
+      if (ch !== undefined && rest && !restCanMatch(rest, ch)) return true
+      return false
+    }
+    function hasNestedQuantifier(pattern) {
+      for (let i = 0; i < pattern.length; i++) {
+        if (pattern[i] === '\\') {
+          i++
+          continue
+        }
+        if (pattern[i] === '[') {
+          i++
+          while (i < pattern.length) {
+            if (pattern[i] === '\\') i += 2
+            else if (pattern[i] === ']') break
+            else i++
+          }
+          continue
+        }
+        if (pattern[i] !== '(') continue
+        const close = findClosingParen(pattern, i)
+        if (close < 0) continue
+        const after = pattern.slice(close + 1)
+        const outer = /^\s*([*+]|\{\d+,\})/.exec(after)
+        if (!outer) continue
+        const content = stripGroupPrefix(pattern.slice(i + 1, close))
+        const alts = splitTopLevelAlternatives(content)
+        if (hasOverlappingAlternatives(content)) return true
+        if (alts.length > 1) {
+          if (!alts.some((a) => hasInnerQuantifier(a))) continue
+          if (
+            alts.every((a) => !hasInnerQuantifier(a) || hasSafeDelimiter(a))
+          ) {
+            continue
+          }
+          return true
+        }
+        if (!hasInnerQuantifier(content)) continue
+        if (hasSafeDelimiter(content)) continue
+        return true
+      }
+      return /\[[^\]\\]*\][+*]\s*[+*{]/.test(pattern)
+    }
     function checkPattern(node, pattern) {
-      if (typeof pattern === 'string' && NESTED.test(pattern)) {
+      if (typeof pattern === 'string' && hasNestedQuantifier(pattern)) {
         context.report({ node, messageId: 'unsafeRegex' })
       }
+    }
+    function literalPattern(node) {
+      if (node?.type === 'Literal' && typeof node.value === 'string')
+        return node.value
+      if (node?.type === 'TemplateLiteral' && node.expressions.length === 0)
+        return node.quasis?.[0]?.value?.cooked ?? node.quasis?.[0]?.value?.raw
+      return null
     }
     return {
       Literal(node) {
         if (node.regex) checkPattern(node, node.regex.pattern)
       },
       NewExpression(node) {
-        if (
-          node.callee?.type === 'Identifier' &&
-          node.callee.name === 'RegExp' &&
-          node.arguments?.[0]?.type === 'Literal' &&
-          typeof node.arguments[0].value === 'string'
-        ) {
-          checkPattern(node, node.arguments[0].value)
-        }
+        if (node.callee?.type !== 'Identifier' || node.callee.name !== 'RegExp')
+          return
+        const pattern = literalPattern(node.arguments?.[0])
+        if (pattern !== null) checkPattern(node, pattern)
+      },
+      CallExpression(node) {
+        if (node.callee?.type !== 'Identifier' || node.callee.name !== 'RegExp')
+          return
+        const pattern = literalPattern(node.arguments?.[0])
+        if (pattern !== null) checkPattern(node, pattern)
       }
     }
   }
@@ -1031,7 +1365,8 @@ var no_prototype_pollution_syntax_default = {
         'const bag = new Map()'
       ],
       falsePositives: [
-        '与内置 no-proto 分工：内置管标识符访问（obj.__proto__），本条管字面量/计算键与合并面'
+        '与内置 no-proto 分工：内置管标识符访问（obj.__proto__），本条管字面量/计算键与合并面',
+        '对象字面量 __proto__ 指向静态原型/null（如 __proto__: http.ServerResponse.prototype）仅设定新对象原型，不是污染（Express 30 例误报反哺）'
       ]
     }
   },
@@ -1039,13 +1374,31 @@ var no_prototype_pollution_syntax_default = {
     function report(node) {
       context.report({ node, messageId: 'protoKey' })
     }
+    function isStaticPrototypeValue(value) {
+      if (!value) return false
+      if (value.type === 'Literal' && value.value === null) return true
+      if (value.type === 'MemberExpression') {
+        const prop =
+          value.property?.type === 'Identifier'
+            ? value.property.name
+            : value.property?.value
+        return prop === 'prototype'
+      }
+      return false
+    }
     return {
       Property(node) {
         const key = node.key
         const isProtoKey =
           (key?.type === 'Literal' && key.value === '__proto__') ||
           (key?.type === 'Identifier' && key.name === '__proto__')
-        if (isProtoKey && node.kind === 'init') report(node)
+        if (
+          isProtoKey &&
+          node.kind === 'init' &&
+          !isStaticPrototypeValue(node.value)
+        ) {
+          report(node)
+        }
       },
       MemberExpression(node) {
         if (
@@ -1089,100 +1442,213 @@ var no_child_process_nonliteral_default = {
         'child_process command is not a string literal: user-controlled input can enable command injection. (no-child-process-nonliteral)'
     },
     docs: {
-      description: '禁止 child_process.exec/execSync 执行非字面量命令',
+      description:
+        '禁止 child_process.exec/execSync 以及 shell:true 的 spawn/execFile 执行非字面量命令',
       rationale:
-        '拼接用户输入进 shell 命令是命令注入的直接入口；固定命令 + 白名单参数校验，或用 execFile（不经 shell）。',
+        '拼接用户输入进 shell 命令是命令注入的直接入口；固定命令 + 白名单参数校验，或用 execFile/spawn（不经 shell）。',
       badExamples: ['cp.exec(`ls ${userInput}`)', 'cp.exec(cmd)'],
       goodExamples: ["cp.exec('ls -la', cb)", 'cp.execFile("ls", ["-la"])'],
       falsePositives: [
-        '命令确为白名单常量的场景可配 allow；标识符 exec 需来自 child_process 导入才报'
+        '命令确为白名单常量的场景可配 allow；标识符 exec 需来自 child_process 导入/require 绑定才报',
+        'CJS 别名（const cp = require("child_process") / const { execSync: run } / const exec = require("child_process").exec）与 ESM 导入同等跟踪（SecBench 命令注入漏报反哺）',
+        'spawn/spawnSync/execFile/execFileSync 未显式 shell:true 时不经过 shell（CVE 修复模式，不报）；显式 shell:true 且命令非字面量才报'
       ]
     }
   },
   create(context) {
-    const EXEC_METHODS = new Set(['exec', 'execSync'])
-    const imported = new Set()
+    const EXEC_METHODS = new Set([
+      'exec',
+      'execSync',
+      'spawn',
+      'spawnSync',
+      'execFile',
+      'execFileSync'
+    ])
+    const CHILD_PROCESS_SOURCE = /^(?:node:)?child_process$/
+    const moduleNames = new Set()
+    const methodAliases = new Map()
+    function unwrap(node) {
+      let cur = node
+      while (
+        cur &&
+        (cur.type === 'TSAsExpression' ||
+          cur.type === 'TSTypeAssertion' ||
+          cur.type === 'TSNonNullExpression' ||
+          cur.type === 'ParenthesizedExpression' ||
+          cur.type === 'ChainExpression')
+      ) {
+        cur = cur.expression
+      }
+      return cur
+    }
+    function propertyName(node) {
+      if (node?.type === 'Identifier') return node.name
+      if (node?.type === 'Literal' && typeof node.value === 'string')
+        return node.value
+      return null
+    }
+    function isRequireChildProcess(node) {
+      node = unwrap(node)
+      return (
+        node?.type === 'CallExpression' &&
+        node.callee?.type === 'Identifier' &&
+        node.callee.name === 'require' &&
+        typeof node.arguments?.[0]?.value === 'string' &&
+        CHILD_PROCESS_SOURCE.test(node.arguments[0].value)
+      )
+    }
+    function isChildProcessObject(obj) {
+      obj = unwrap(obj)
+      if (!obj) return false
+      if (obj.type === 'Identifier') {
+        return moduleNames.has(obj.name) || /child_?process/i.test(obj.name)
+      }
+      if (obj.type === 'MemberExpression') {
+        const prop = propertyName(obj.property)
+        return prop !== null && /child_?process/i.test(prop)
+      }
+      if (obj.type === 'CallExpression') return isRequireChildProcess(obj)
+      return false
+    }
+    function recordRequireBinding(id, init) {
+      if (!id) return
+      if (id.type === 'Identifier') {
+        if (isRequireChildProcess(init)) {
+          moduleNames.add(id.name)
+          return
+        }
+        const initUnwrapped = unwrap(init)
+        if (
+          initUnwrapped?.type === 'Identifier' &&
+          moduleNames.has(initUnwrapped.name)
+        ) {
+          moduleNames.add(id.name)
+          return
+        }
+        if (initUnwrapped?.type === 'MemberExpression') {
+          const method = propertyName(initUnwrapped.property)
+          if (
+            method &&
+            EXEC_METHODS.has(method) &&
+            (isChildProcessObject(initUnwrapped.object) ||
+              isRequireChildProcess(initUnwrapped.object))
+          ) {
+            methodAliases.set(id.name, method)
+          }
+        }
+        return
+      }
+      if (id.type === 'ObjectPattern' && isRequireChildProcess(init)) {
+        for (const prop of id.properties ?? []) {
+          const keyName = propertyName(prop.key) ?? propertyName(prop.value)
+          const local =
+            prop.value?.type === 'Identifier' ? prop.value.name : keyName
+          if (keyName && local && EXEC_METHODS.has(keyName)) {
+            methodAliases.set(local, keyName)
+          }
+        }
+      }
+    }
+    function walk(node, visit) {
+      if (!node || typeof node !== 'object') return
+      if (Array.isArray(node)) {
+        for (const child of node) walk(child, visit)
+        return
+      }
+      if (visit(node) === false) return
+      for (const key of Object.keys(node)) {
+        if (key === 'parent' || key === 'range' || key === 'loc') continue
+        walk(node[key], visit)
+      }
+    }
     function isStaticString(node) {
+      node = unwrap(node)
       if (node?.type === 'Literal' && typeof node.value === 'string')
         return true
       if (node?.type === 'TemplateLiteral') return node.expressions.length === 0
       return false
     }
-    function isChildProcessObject(obj) {
-      if (obj?.type !== 'Identifier') {
-        return (
-          obj?.type === 'CallExpression' &&
-          obj.callee?.type === 'Identifier' &&
-          obj.callee.name === 'require' &&
-          obj.arguments?.[0]?.value === 'child_process'
-        )
+    function hasShellOption(args) {
+      for (const arg of args.slice(1)) {
+        if (arg?.type !== 'ObjectExpression') continue
+        for (const prop of arg.properties ?? []) {
+          if (prop.type !== 'Property') continue
+          if (propertyName(prop.key) !== 'shell') continue
+          const value = unwrap(prop.value)
+          if (value?.type === 'Literal') {
+            if (
+              value.value === false ||
+              value.value === null ||
+              value.value === 0 ||
+              value.value === ''
+            ) {
+              continue
+            }
+          }
+          return true
+        }
       }
-      if (imported.has(obj.name)) return true
-      return /child_?process/i.test(obj.name)
+      return false
     }
-    const CHILD_PROCESS_SOURCE = /^(node:)?child_process$/
+    function shouldReport(method, callNode) {
+      if (method === 'exec' || method === 'execSync') return true
+      return hasShellOption(callNode.arguments ?? [])
+    }
     return {
       Program(node) {
-        for (const stmt of node.body ?? []) {
-          if (
-            stmt.type === 'ImportDeclaration' &&
-            typeof stmt.source?.value === 'string' &&
-            CHILD_PROCESS_SOURCE.test(stmt.source.value)
-          ) {
-            for (const spec of stmt.specifiers ?? []) {
-              if (spec.type === 'ImportDefaultSpecifier' && spec.local)
-                imported.add(spec.local.name)
-              if (
-                spec.imported?.type === 'Identifier' &&
-                EXEC_METHODS.has(spec.imported.name)
-              ) {
-                imported.add(spec.local?.name ?? spec.imported.name)
-              }
-            }
-          }
-          if (
-            stmt.type === 'VariableDeclaration' &&
-            stmt.declarations?.[0]?.init?.type === 'CallExpression' &&
-            stmt.declarations[0].init.callee?.name === 'require' &&
-            typeof stmt.declarations[0].init.arguments?.[0]?.value ===
-              'string' &&
-            CHILD_PROCESS_SOURCE.test(
-              stmt.declarations[0].init.arguments[0].value
-            )
-          ) {
-            const id = stmt.declarations[0].id
-            if (id?.type === 'ObjectPattern') {
-              for (const prop of id.properties ?? []) {
-                const importedName =
-                  prop.value?.type === 'Identifier'
-                    ? prop.value.name
-                    : prop.key?.name
-                if (importedName && EXEC_METHODS.has(importedName))
-                  imported.add(importedName)
-              }
-            }
-          }
+        const text = context.sourceCode?.text
+        if (typeof text === 'string' && !/child_?process/i.test(text)) {
+          return
         }
+        walk(node, (n) => {
+          if (
+            n.type === 'ImportDeclaration' &&
+            typeof n.source?.value === 'string' &&
+            CHILD_PROCESS_SOURCE.test(n.source.value)
+          ) {
+            for (const spec of n.specifiers ?? []) {
+              const local = spec.local?.name
+              if (!local) continue
+              if (
+                spec.type === 'ImportDefaultSpecifier' ||
+                spec.type === 'ImportNamespaceSpecifier'
+              ) {
+                moduleNames.add(local)
+              } else if (spec.type === 'ImportSpecifier') {
+                const imported = propertyName(spec.imported)
+                if (imported && EXEC_METHODS.has(imported)) {
+                  methodAliases.set(local, imported)
+                }
+              }
+            }
+            return false
+          }
+          if (n.type === 'VariableDeclarator') {
+            recordRequireBinding(n.id, n.init)
+          }
+          return true
+        })
       },
       CallExpression(node) {
         const callee = node.callee
         if (!callee) return
         const arg0 = node.arguments?.[0]
-        if (arg0 && isStaticString(arg0)) return
-        if (
-          callee.type === 'MemberExpression' &&
-          callee.property?.type === 'Identifier'
-        ) {
+        if (!arg0 || isStaticString(arg0)) return
+        if (callee.type === 'MemberExpression') {
+          const method = propertyName(callee.property)
           if (
-            EXEC_METHODS.has(callee.property.name) &&
-            isChildProcessObject(callee.object)
+            method &&
+            EXEC_METHODS.has(method) &&
+            isChildProcessObject(callee.object) &&
+            shouldReport(method, node)
           ) {
             context.report({ node, messageId: 'nonLiteralCommand' })
           }
           return
         }
-        if (callee.type === 'Identifier') {
-          if (EXEC_METHODS.has(callee.name) && imported.has(callee.name)) {
+        if (callee.type === 'Identifier' && methodAliases.has(callee.name)) {
+          const method = methodAliases.get(callee.name)
+          if (method && shouldReport(method, node)) {
             context.report({ node, messageId: 'nonLiteralCommand' })
           }
         }
@@ -1215,7 +1681,8 @@ var no_non_literal_fs_filename_default = {
       ],
       falsePositives: [
         '命名启发（path/file/dir）与 fs 对象识别都很宽；low confidence 仅供人工复核',
-        '未导出 helper 的路径参数不点名（如 readMdFile(filePath)）——参数来源在调用侧，语法级无法判定，跨模块审计归调用方/M2 taint（text-rpg 实测 11 条同型噪音，T1.19 #1 反哺转正）；导出函数的参数仍报'
+        '未导出 helper 的路径参数不点名（如 readMdFile(filePath)）——参数来源在调用侧，语法级无法判定，跨模块审计归调用方/M2 taint（text-rpg 实测 11 条同型噪音，T1.19 #1 反哺转正）；ESM/CJS 导出函数的参数仍报',
+        '局部路径变量来自 path.join/resolve/normalize、replace/clean/sanitize 规范化、process.cwd() 拼接或 safe* 命名时不报（OSSF postPatch 误报反哺）；`path` 作为路径基址参数参与 `+` 拼接时视为可信基址'
       ]
     }
   },
@@ -1229,16 +1696,56 @@ var no_non_literal_fs_filename_default = {
       'appendFileSync',
       'unlink',
       'unlinkSync',
+      'rm',
+      'rmSync',
+      'rmdir',
+      'rmdirSync',
       'stat',
       'statSync',
+      'lstat',
+      'lstatSync',
       'readdir',
       'readdirSync',
       'access',
       'accessSync',
       'open',
-      'openSync'
+      'openSync',
+      'opendir',
+      'opendirSync',
+      'createReadStream',
+      'createWriteStream',
+      'copyFile',
+      'copyFileSync',
+      'cp',
+      'cpSync',
+      'rename',
+      'renameSync',
+      'mkdir',
+      'mkdirSync',
+      'mkdtemp',
+      'mkdtempSync',
+      'readlink',
+      'readlinkSync',
+      'realpath',
+      'realpathSync',
+      'truncate',
+      'truncateSync',
+      'chmod',
+      'chmodSync',
+      'chown',
+      'chownSync',
+      'utimes',
+      'utimesSync',
+      'watch',
+      'watchFile'
     ])
     const fnStack = []
+    const exportedNames = new Set()
+    const varExprs = new Map()
+    const SAFE_NAME = /^(?:safe|sanitized|normalized|clean)/i
+    const BASE_NAME =
+      /^(?:pathBase|base|root|dir|current|basePath|baseDir|rootDir|rootPath)$/i
+    const SANITIZER_NAME = /(?:sanitize|normaliz|escape|clean|purify|safe)/i
     const collectParamNames = (params) => {
       const names = new Set()
       for (const p of params ?? []) {
@@ -1253,14 +1760,144 @@ var no_non_literal_fs_filename_default = {
       }
       return names
     }
-    const isExported = (node) => {
+    function unwrap(node) {
+      let cur = node
+      while (
+        cur &&
+        (cur.type === 'TSAsExpression' ||
+          cur.type === 'TSTypeAssertion' ||
+          cur.type === 'TSNonNullExpression' ||
+          cur.type === 'ParenthesizedExpression' ||
+          cur.type === 'ChainExpression')
+      ) {
+        cur = cur.expression
+      }
+      return cur
+    }
+    function propertyName(node) {
+      if (node?.type === 'Identifier') return node.name
+      if (node?.type === 'Literal' && typeof node.value === 'string')
+        return node.value
+      return null
+    }
+    function isModuleExports(node) {
+      node = unwrap(node)
+      if (node?.type !== 'MemberExpression') return false
+      return (
+        node.object?.type === 'Identifier' &&
+        node.object.name === 'module' &&
+        propertyName(node.property) === 'exports'
+      )
+    }
+    function isExportsObject(node) {
+      return node?.type === 'Identifier' && node.name === 'exports'
+    }
+    function isCjsExportTarget(left) {
+      left = unwrap(left)
+      if (isModuleExports(left) || isExportsObject(left)) return true
+      if (left?.type === 'MemberExpression') {
+        return isModuleExports(left.object) || isExportsObject(left.object)
+      }
+      return false
+    }
+    function walk(node, visit) {
+      if (!node || typeof node !== 'object') return
+      if (Array.isArray(node)) {
+        for (const child of node) walk(child, visit)
+        return
+      }
+      if (visit(node) === false) return
+      for (const key of Object.keys(node)) {
+        if (key === 'parent' || key === 'range' || key === 'loc') continue
+        walk(node[key], visit)
+      }
+    }
+    function containsIdentifier(node, name) {
+      let found = false
+      walk(node, (n) => {
+        if (found) return false
+        if (n.type === 'Identifier' && n.name === name) {
+          found = true
+          return false
+        }
+        return true
+      })
+      return found
+    }
+    function collectCjsExportedNames(programNode) {
+      const visit = (node) => {
+        if (!node || typeof node !== 'object') return
+        if (Array.isArray(node)) {
+          for (const child of node) visit(child)
+          return
+        }
+        if (
+          node.type === 'FunctionDeclaration' ||
+          node.type === 'FunctionExpression' ||
+          node.type === 'ArrowFunctionExpression'
+        ) {
+          return
+        }
+        if (
+          node.type === 'AssignmentExpression' &&
+          isCjsExportTarget(node.left)
+        ) {
+          const right = unwrap(node.right)
+          if (right?.type === 'Identifier') {
+            exportedNames.add(right.name)
+          } else if (right?.type === 'ObjectExpression') {
+            for (const prop of right.properties ?? []) {
+              if (prop.type !== 'Property') continue
+              const value = unwrap(prop.value)
+              if (value?.type === 'Identifier') exportedNames.add(value.name)
+            }
+          }
+          return
+        }
+        for (const key of Object.keys(node)) {
+          if (key === 'parent' || key === 'range' || key === 'loc') continue
+          visit(node[key])
+        }
+      }
+      visit(programNode.body)
+    }
+    function isExported(node) {
+      const ownName =
+        node.id?.type === 'Identifier'
+          ? node.id.name
+          : node.parent?.type === 'VariableDeclarator' &&
+              node.parent.id?.type === 'Identifier'
+            ? node.parent.id.name
+            : null
+      if (ownName && exportedNames.has(ownName)) return true
       let cur = node.parent
-      for (let depth = 0; cur && depth < 4; depth++) {
+      while (cur && cur.type !== 'Program') {
+        if (
+          cur.type === 'FunctionDeclaration' ||
+          cur.type === 'FunctionExpression' ||
+          cur.type === 'ArrowFunctionExpression'
+        ) {
+          return false
+        }
         if (
           cur.type === 'ExportNamedDeclaration' ||
           cur.type === 'ExportDefaultDeclaration'
-        )
+        ) {
           return true
+        }
+        if (
+          cur.type === 'AssignmentExpression' &&
+          isCjsExportTarget(cur.left)
+        ) {
+          return true
+        }
+        if (
+          cur.type === 'VariableDeclarator' &&
+          cur.id?.type === 'Identifier' &&
+          exportedNames.has(cur.id.name)
+        ) {
+          return true
+        }
         cur = cur.parent
       }
       return false
@@ -1280,7 +1917,113 @@ var no_non_literal_fs_filename_default = {
       }
       return false
     }
+    function isSafePathExpr(expr, seen = new Set(), inConcat = false) {
+      expr = unwrap(expr)
+      if (!expr) return false
+      if (expr.type === 'Literal' && typeof expr.value === 'string') return true
+      if (expr.type === 'TemplateLiteral') {
+        if (expr.expressions.length === 0) return true
+        return expr.expressions.every((e) =>
+          isSafePathExpr(e, new Set(seen), inConcat)
+        )
+      }
+      if (expr.type === 'Identifier') {
+        if (seen.has(expr.name)) return false
+        seen.add(expr.name)
+        const init = varExprs.get(expr.name)
+        if (init && isSafePathExpr(init, seen, inConcat)) return true
+        return (
+          SAFE_NAME.test(expr.name) ||
+          BASE_NAME.test(expr.name) ||
+          (inConcat && /^path$/i.test(expr.name))
+        )
+      }
+      if (expr.type === 'BinaryExpression' && expr.operator === '+') {
+        return (
+          isSafePathExpr(expr.left, new Set(seen), true) &&
+          isSafePathExpr(expr.right, new Set(seen), true)
+        )
+      }
+      if (expr.type === 'LogicalExpression') {
+        return (
+          isSafePathExpr(expr.left, new Set(seen), inConcat) &&
+          isSafePathExpr(expr.right, new Set(seen), inConcat)
+        )
+      }
+      if (expr.type === 'ConditionalExpression') {
+        return (
+          isSafePathExpr(expr.consequent, new Set(seen), inConcat) &&
+          isSafePathExpr(expr.alternate, new Set(seen), inConcat)
+        )
+      }
+      if (expr.type === 'CallExpression') {
+        const callee = expr.callee
+        if (callee?.type === 'MemberExpression') {
+          const prop = propertyName(callee.property)
+          const objName =
+            callee.object?.type === 'Identifier' ? callee.object.name : null
+          if (
+            objName &&
+            /^path$/i.test(objName) &&
+            prop &&
+            /^(?:join|resolve|normalize)$/.test(prop)
+          ) {
+            return true
+          }
+          if (objName === 'process' && prop === 'cwd') return true
+          if (
+            prop &&
+            /^(?:replace|replaceAll|normalize|slice|substring|trim)$/.test(prop)
+          ) {
+            return prop === 'replace' ||
+              prop === 'replaceAll' ||
+              prop === 'normalize'
+              ? true
+              : isSafePathExpr(callee.object, new Set(seen))
+          }
+          if (prop && SANITIZER_NAME.test(prop)) return true
+        }
+        if (callee?.type === 'Identifier' && SANITIZER_NAME.test(callee.name)) {
+          return true
+        }
+        return false
+      }
+      return false
+    }
     return {
+      Program(node) {
+        const text = context.sourceCode?.text
+        if (typeof text === 'string' && !text.includes('exports')) return
+        collectCjsExportedNames(node)
+      },
+      VariableDeclarator(node) {
+        if (node.id?.type === 'Identifier' && node.init) {
+          varExprs.set(node.id.name, node.init)
+        }
+      },
+      AssignmentExpression(node) {
+        if (
+          node.operator === '=' &&
+          node.left?.type === 'Identifier' &&
+          node.right
+        ) {
+          const right = node.right
+          const selfRef = containsIdentifier(right, node.left.name)
+          const method =
+            right?.type === 'CallExpression' &&
+            right.callee?.type === 'MemberExpression'
+              ? propertyName(right.callee.property)
+              : null
+          if (
+            selfRef &&
+            method &&
+            /^(?:slice|substring|substr|trim)$/.test(method)
+          ) {
+            return
+          }
+          varExprs.set(node.left.name, right)
+        }
+      },
       FunctionDeclaration: enterFn,
       'FunctionDeclaration:exit': exitFn,
       FunctionExpression: enterFn,
@@ -1312,6 +2055,7 @@ var no_non_literal_fs_filename_default = {
           arg0.type === 'Identifier' && /path|file|dir/i.test(arg0.name)
         if (named) {
           if (isParamOfPrivateFn(arg0)) return
+          if (isSafePathExpr(arg0)) return
           context.report({ node, messageId: 'nonLiteralPath' })
         }
       }
@@ -1601,7 +2345,9 @@ var no_innerhtml_assignment_default = {
       falsePositives: [
         '右值已过 DOMPurify 等净化器的场景（taint 版可识别 sanitizer）',
         '净化器启发式：调用名含 sanitize/escape/purify/renderMarkdown 等视为已净化（anzai renderMarkdown/escapeHtml 误报反哺）；无法证明自定义净化器安全时按需 ignore',
-        '静态拼接：模板插值仅含全大写常量标识符（STYLE/AVATAR/ICON_X 等导入静态常量）或净化器调用时不报（anzai widget 误报反哺）'
+        '静态拼接：模板插值仅含全大写常量标识符（STYLE/AVATAR/ICON_X 等导入静态常量）或净化器调用时不报（anzai widget 误报反哺）',
+        'DOMPurify ? DOMPurify.sanitize(x) : x 条件净化分支视为已净化（OSSF CVE-2018-19048 修复后误报反哺）',
+        'document.implementation.createHTMLDocument() 创建的离屏沙箱文档内 innerHTML 不触发（OSSF CVE-2017-0931 修复后误报反哺）'
       ]
     }
   },
@@ -1609,6 +2355,7 @@ var no_innerhtml_assignment_default = {
     const SAFE_CALL =
       /(?:^|[_$])(?:sanitize|sanitizeHtml|escape|escapeHtml|purify|renderMarkdown|renderSafe|safeHtml|toSafeHtml)$/i
     const STATIC_CONST_NAME = /^[A-Z][A-Z0-9_]*$/
+    const SAFE_VALUE_NAME = /^(?:safe|sanitized|escaped|purified)/i
     function safeCallName(node) {
       const callee = node?.callee
       if (!callee) return null
@@ -1620,19 +2367,39 @@ var no_innerhtml_assignment_default = {
         return callee.property.name
       return null
     }
+    function isGuardedSanitizerCall(branch, test) {
+      if (branch?.type !== 'CallExpression') return false
+      const brand = safeCallName(branch)
+      if (typeof brand !== 'string' || !SAFE_CALL.test(brand)) return false
+      const obj = branch.callee?.object
+      return (
+        test?.type === 'Identifier' &&
+        obj?.type === 'Identifier' &&
+        obj.name === test.name
+      )
+    }
     function isSafeHtml(node) {
       if (!node) return false
       if (node.type === 'Literal' && typeof node.value === 'string') return true
       if (node.type === 'TemplateLiteral') {
         return (node.expressions ?? []).every(isSafeTemplateExpr)
       }
-      if (node.type === 'Identifier') return STATIC_CONST_NAME.test(node.name)
+      if (node.type === 'Identifier') {
+        return (
+          STATIC_CONST_NAME.test(node.name) || SAFE_VALUE_NAME.test(node.name)
+        )
+      }
       if (node.type === 'CallExpression') {
         const name = safeCallName(node)
         return typeof name === 'string' && SAFE_CALL.test(name)
       }
       if (node.type === 'ConditionalExpression') {
-        return isSafeHtml(node.consequent) && isSafeHtml(node.alternate)
+        if (isSafeHtml(node.consequent) && isSafeHtml(node.alternate))
+          return true
+        return (
+          isGuardedSanitizerCall(node.consequent, node.test) ||
+          isGuardedSanitizerCall(node.alternate, node.test)
+        )
       }
       if (node.type === 'BinaryExpression' && node.operator === '+') {
         return isSafeHtml(node.left) && isSafeHtml(node.right)
@@ -1645,7 +2412,11 @@ var no_innerhtml_assignment_default = {
       if (node.type === 'Literal') {
         return typeof node.value === 'string' || typeof node.value === 'number'
       }
-      if (node.type === 'Identifier') return STATIC_CONST_NAME.test(node.name)
+      if (node.type === 'Identifier') {
+        return (
+          STATIC_CONST_NAME.test(node.name) || SAFE_VALUE_NAME.test(node.name)
+        )
+      }
       if (node.type === 'CallExpression') {
         const name = safeCallName(node)
         return typeof name === 'string' && SAFE_CALL.test(name)
@@ -1663,7 +2434,39 @@ var no_innerhtml_assignment_default = {
       return false
     }
     const SINKS = new Set(['innerHTML', 'outerHTML'])
+    const inertVars = new Set()
+    function calleeProperty(node) {
+      const callee = node?.callee
+      if (
+        callee?.type === 'MemberExpression' &&
+        callee.property?.type === 'Identifier'
+      ) {
+        return callee.property.name
+      }
+      return null
+    }
+    function isInertElementCreation(node) {
+      if (node?.type !== 'CallExpression') return false
+      if (calleeProperty(node) !== 'createElement') return false
+      const obj = node.callee.object
+      return obj?.type === 'Identifier' && inertVars.has(obj.name)
+    }
+    function isInertTarget(target) {
+      const obj = target?.object
+      return obj?.type === 'Identifier' && inertVars.has(obj.name)
+    }
     return {
+      VariableDeclarator(node) {
+        if (node.id?.type !== 'Identifier' || !node.init) return
+        if (
+          node.init.type === 'CallExpression' &&
+          calleeProperty(node.init) === 'createHTMLDocument'
+        ) {
+          inertVars.add(node.id.name)
+          return
+        }
+        if (isInertElementCreation(node.init)) inertVars.add(node.id.name)
+      },
       AssignmentExpression(node) {
         const target = node.left
         if (
@@ -1671,6 +2474,7 @@ var no_innerhtml_assignment_default = {
           target.property?.type === 'Identifier' &&
           SINKS.has(target.property.name)
         ) {
+          if (isInertTarget(target)) return
           if (!isSafeHtml(node.right)) {
             context.report({
               node,
@@ -2157,11 +2961,27 @@ var no_insecure_cookie_default = {
         "res.cookie('sid', id, { httpOnly: true, secure: true })"
       ],
       falsePositives: [
-        '非会话类 cookie（统计）可配 allow；非 express 系框架选项面逐步扩展'
+        '非会话类 cookie（统计）可配 allow；非 express 系框架选项面逐步扩展',
+        '仅对 res/response/reply/ctx 等响应对象上的 .cookie(...) 生效：Express clearCookie 内部 this.cookie 与任意 store.cookie 不触发（BugsJS 16 例误报反哺）'
       ]
     }
   },
   create(context) {
+    function isResponseLikeObject(obj) {
+      if (obj?.type === 'ThisExpression') return false
+      const name =
+        obj?.type === 'Identifier'
+          ? obj.name
+          : obj?.type === 'MemberExpression' &&
+              obj.property?.type === 'Identifier'
+            ? obj.property.name
+            : null
+      if (!name) return false
+      return (
+        /^(?:res|response|reply|ctx|context)$/i.test(name) ||
+        /(?:Res|Response)$/.test(name)
+      )
+    }
     return {
       CallExpression(node) {
         const callee = node.callee
@@ -2185,6 +3005,7 @@ var no_insecure_cookie_default = {
           return
         }
         if (callee.property.name === 'cookie') {
+          if (!isResponseLikeObject(callee.object)) return
           const options = node.arguments?.[2]
           if (options?.type !== 'ObjectExpression') {
             context.report({ node, messageId: 'insecureCookie' })

@@ -73,12 +73,13 @@ export const registry: RegistryEntry[] = [
   {
     ruleId: 'lintsight/no-swallowed-promise-error',
     rationale:
-      '吞错是故障排查的第一障碍；至少应记录、上报或原样/包装抛出。与 no-unused-vars(caughtErrors) 分工：内置只管「未使用变量」，本条语义是「吞错」（未引用且无任何处理动作）。',
+      '吞错是故障排查的第一障碍；至少应记录、上报、回退恢复或原样/包装抛出。与 no-unused-vars(caughtErrors) 分工：内置只管「未使用变量」，本条语义是「吞错」（未引用且无任何处理动作）。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
     confidence: 'medium',
-    description: '禁止 catch 到错误后既不引用也不重新抛出',
+    description:
+      '禁止 catch 到错误后无任何处理动作（引用/抛出/恢复分支/日志/注释均视为处理）',
     defaultSeverity: 'error'
   },
   {
@@ -181,7 +182,7 @@ export const registry: RegistryEntry[] = [
     detection: 'syntax',
     status: 'active',
     confidence: 'high',
-    description: '检测正则中的嵌套量词（ReDoS 静态特征）',
+    description: '检测正则中的嵌套量词与重叠分支（ReDoS 静态特征）',
     defaultSeverity: 'warning'
   },
   {
@@ -200,12 +201,13 @@ export const registry: RegistryEntry[] = [
     ruleId: 'lintsight/no-child-process-nonliteral',
     tags: ['cwe-78', 'owasp-a03'],
     rationale:
-      '拼接用户输入进 shell 命令是命令注入的直接入口；固定命令 + 白名单参数校验，或用 execFile（不经 shell）。',
+      '拼接用户输入进 shell 命令是命令注入的直接入口；固定命令 + 白名单参数校验，或用 execFile/spawn（不经 shell）。',
     owner: 'lintsight-js',
     detection: 'syntax',
     status: 'active',
     confidence: 'medium',
-    description: '禁止 child_process.exec/execSync 执行非字面量命令',
+    description:
+      '禁止 child_process.exec/execSync 以及 shell:true 的 spawn/execFile 执行非字面量命令',
     defaultSeverity: 'error'
   },
   {
@@ -366,7 +368,7 @@ export const registry: RegistryEntry[] = [
     detection: 'syntax',
     status: 'active',
     confidence: 'high',
-    description: 'eval() 动态代码执行（CWE-95）',
+    description: 'eval() / Function() / new Function() 动态代码执行（CWE-95）',
     defaultSeverity: 'error'
   },
   {

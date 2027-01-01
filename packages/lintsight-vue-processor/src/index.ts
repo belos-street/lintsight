@@ -66,7 +66,16 @@ function parseRawBlock(source: string, m: RegExpExecArray): RawBlock {
   if (stripped.startsWith('\r\n')) stripped = stripped.slice(2)
   else if (stripped.startsWith('\n')) stripped = stripped.slice(1)
   const hasSameLineOpen = stripped === content && content.length > 0
-  const lang = attrs.match(/lang="?(tsx|jsx|ts|js)"?/)?.[1] ?? 'js'
+  // 支持双引号/单引号/无引号与属性等号空白（CodeQL TS SFC 夹具 lang='ts' 曾回落 js 误报 parse-error）
+  const langMatch =
+    /(?:^|\s)lang\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(attrs)
+  const rawLang = (
+    langMatch?.[1] ??
+    langMatch?.[2] ??
+    langMatch?.[3] ??
+    'js'
+  ).toLowerCase()
+  const lang = ['ts', 'tsx', 'js', 'jsx'].includes(rawLang) ? rawLang : 'js'
   return {
     attrs,
     isSetup: /\bsetup\b/.test(attrs),

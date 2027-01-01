@@ -59,6 +59,21 @@ describe('vue-processor: SFC 虚拟块', () => {
     expect(lines[0]).toBe('') // 非 script 行置空
   })
 
+  test('selectScriptBlock：支持单引号与带空格的 lang 属性', () => {
+    for (const [src, lang] of [
+      [`<script setup lang='ts'>\nconst a: number = 1\n</script>\n`, 'ts'],
+      [`<script lang='tsx'>\nconst a: number = 1\n</script>\n`, 'tsx'],
+      [`<script setup lang = "ts">\nconst a: number = 1\n</script>\n`, 'ts'],
+      [`<script lang=ts>\nconst a: number = 1\n</script>\n`, 'ts'],
+      [`<script data-lang='ts'>\nconst a = 1\n</script>\n`, 'js']
+    ] as const) {
+      const { block, warnings } = selectScriptBlock(src)
+      expect(warnings).toHaveLength(0)
+      expect(block).not.toBeNull()
+      expect(block!.lang).toBe(lang)
+    }
+  })
+
   test('多块策略：优先 <script setup>，其余块显式告警（不静默漏扫）', () => {
     const multi = `<script>
 const a = 1

@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import {
   countBy,
+  isScannableFile,
+  mapLinesThroughDiff,
   nearLine,
   normalizeRelativePath,
   parseGithubRepo,
   parseSink,
+  resolveSinkFile,
   rulesForOssfWeakness,
   rulesForSecBenchClass,
   stratifiedSample
@@ -77,6 +80,78 @@ describe('external-bench-lib 纯函数', () => {
         'CWE-89'
       ])
     ).toContain('lintsight/no-sql-concat')
+    expect(rulesForOssfWeakness('Insecure randomness', ['CWE-338'])).toContain(
+      'lintsight/no-math-random-secret'
+    )
+    expect(
+      rulesForOssfWeakness('Remote property injection', ['CWE-250', 'CWE-400'])
+    ).toContain('lintsight/no-prototype-pollution-syntax')
+    expect(
+      rulesForOssfWeakness('Remote code execution', ['CWE-502'])
+    ).toContain('lintsight-engine/no-code-injection')
+  })
+
+  test('resolveSinkFile：精确命中 / 唯一 basename 回退 / 缺失', () => {
+    const files = [
+      'lib/optimizer/validator.js',
+      'lib/content-type-parser.js',
+      'test/validator.js',
+      'lib/validator.js'
+    ]
+    expect(resolveSinkFile('lib/optimizer/validator.js', files)).toEqual({
+      file: 'lib/optimizer/validator.js',
+      exact: true,
+      ambiguous: false
+    })
+    expect(resolveSinkFile('content-type-parser.js', files)).toEqual({
+      file: 'lib/content-type-parser.js',
+      exact: false,
+      ambiguous: false
+    })
+    // 多 basename 命中时确定性地选最短路径并标注 ambiguous 供数据排查
+    const ambiguous = resolveSinkFile('validator.js', files)
+    expect(ambiguous).not.toBeNull()
+    expect(ambiguous!.ambiguous).toBe(true)
+    expect(ambiguous!.file).toBe('lib/validator.js')
+    expect(resolveSinkFile('missing.js', files)).toBeNull()
+  })
+
+  test('isScannableFile：支持扩展名与 shebang 无扩展名脚本', () => {
+    expect(isScannableFile('lib/index.js')).toBe(true)
+    expect(isScannableFile('src/main.ts')).toBe(true)
+    expect(isScannableFile('bin/public', '#!/usr/bin/env node\n')).toBe(true)
+    expect(isScannableFile('bin/http-live', '#!/usr/bin/env node')).toBe(true)
+    expect(isScannableFile('bin/public', '#!/bin/sh\n')).toBe(false)
+    expect(isScannableFile('config.yaml', 'key: value')).toBe(false)
+    expect(isScannableFile('bin/public', undefined)).toBe(false)
+  })
+
+  test('mapLinesThroughDiff：前后行号映射（未变/插入/修改/删除）', () => {
+    const same = 'a\nb\nc'
+    const identity = mapLinesThroughDiff(same, same)
+    expect(identity.changed).toBe(false)
+    expect(identity.map.slice(1)).toEqual([1, 2, 3])
+
+    const pre = 'a\nb\nc\nd'
+    const inserted = mapLinesThroughDiff(pre, 'a\nx\nb\nc\nd')
+    expect(inserted.changed).toBe(true)
+    expect(inserted.map[1]).toBe(1)
+    expect(inserted.map[2]).toBe(3)
+    expect(inserted.map[3]).toBe(4)
+    expect(inserted.map[4]).toBe(5)
+
+    const modified = mapLinesThroughDiff(
+      'a\nold\nc',
+      'a\nnew1\nnew2\nc'
+    )
+    expect(modified.map[1]).toBe(1)
+    expect(modified.map[2]).toBe(2)
+    expect(modified.map[3]).toBe(4)
+
+    const deleted = mapLinesThroughDiff('a\ngone\nc', 'a\nc')
+    expect(deleted.map[1]).toBe(1)
+    expect(deleted.map[2]).toBe(0)
+    expect(deleted.map[3]).toBe(2)
   })
 
   test('external manifest：数据集与 commit 锁定完整', async () => {
